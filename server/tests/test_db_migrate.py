@@ -8,7 +8,8 @@ from alembic.config import Config
 from sqlalchemy import Connection
 from sqlalchemy.exc import OperationalError
 
-from ota_server.db.migrate import LOCK_APP_KEY, MigrationError, migrate
+from ota_server.db.lock import LOCK_APP_KEY
+from ota_server.db.migrate import MigrationError, migrate
 from ota_server.db.settings import DbSettings
 
 URL = "postgresql+psycopg://user:s3cretpw@db.example:5432/ota"
@@ -215,3 +216,13 @@ def test_downgrade_target_can_be_set(settings: DbSettings) -> None:
     harness = Harness(FakeConnection())
     harness.run(settings, downgrade=True, allow_downgrade=True, downgrade_target="base")
     assert harness.revisions == ["base"]
+
+
+def test_lock_helpers_live_only_in_lock_module() -> None:
+    from pathlib import Path
+
+    import ota_server.db.migrate as migrate_module
+
+    source = Path(migrate_module.__file__).read_text()
+    for name in ("def acquire_lock", "def release_lock", "LOCK_APP_KEY ="):
+        assert name not in source

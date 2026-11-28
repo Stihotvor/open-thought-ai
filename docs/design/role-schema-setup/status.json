@@ -1,0 +1,22 @@
+{
+  "T1": {
+    "state": "done",
+    "note": "gate green"
+  },
+  "T2": {
+    "state": "done",
+    "note": "23 tests, 100% cov; PG16 paths untested until T4"
+  },
+  "T3": {
+    "state": "done",
+    "note": "gate green 1034 passed"
+  },
+  "T4": {
+    "state": "done",
+    "note": "38 integration tests pass on PG16"
+  },
+  "T5": {
+    "state": "done",
+    "note": "docs, compose, guide tests"
+  }
+}

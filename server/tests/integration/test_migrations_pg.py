@@ -16,7 +16,8 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
 
 from ota_server.db.engine import PACKAGE_DIR
-from ota_server.db.migrate import LOCK_APP_KEY, MigrationError, migrate
+from ota_server.db.lock import LOCK_APP_KEY
+from ota_server.db.migrate import MigrationError, migrate
 from ota_server.db.names import schema_name
 from ota_server.db.settings import DbSettings
 

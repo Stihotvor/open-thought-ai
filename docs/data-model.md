@@ -5,18 +5,23 @@ OPEN: confirm the exact Postgres and Qdrant versions on the home stack.
 
 ## Isolation per instance
 - `DEVICE_ID` must match `^[a-z0-9_]{1,40}$`. The server refuses to start otherwise.
-- Schema `ota_<device_id>`, owned by role `ota_<device_id>`. The role has no access to other schemas. `REVOKE ALL ON SCHEMA public FROM PUBLIC`.
+- Schema `ota_<device_id>`, owned by the owner role `ota_<device_id>_owner`. The owner role runs `migrate` (DDL). It needs no `CREATE` on the database.
+- The app role `ota_<device_id>_app` runs the server. It has `USAGE` on the schema (never `CREATE`) and DML on the tables. It is not a member of the owner role.
+- URLs: the server gets the app URL from `.env`. `migrate` gets the owner URL from `.env.migrate`. The server never sees the owner URL.
+- Both roles are `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT`. Role names are cluster-wide.
+- Default privileges: `ALTER DEFAULT PRIVILEGES FOR ROLE <owner> IN SCHEMA` gives the app role DML on new tables and `USAGE, SELECT, UPDATE` on new sequences.
+- `ota-db-setup` creates the roles and the schema. See `docs/guides/db-setup.md`. The two `REVOKE` statements on shared objects are manual.
 - Names are built in one function and quoted with `psycopg.sql.Identifier`.
 - Connection: `search_path=ota_<device_id>` per connection. Pool `pool_size=2, max_overflow=3`.
   Budget: N instances × 5 ≤ `max_connections` − other users.
-- Role settings: `statement_timeout=10s`, `idle_in_transaction_session_timeout=30s`.
+- Role timeouts on the app role: `statement_timeout=10s` and `idle_in_transaction_session_timeout=30s`. Both roles get `search_path`.
 - Qdrant: collection `ota_<device_id>_mem_<model_tag>`. Per-instance API key if the Qdrant version supports JWT RBAC; otherwise one shared key (accepted risk, documented).
 
 ## Migrations
 - Alembic with `version_table_schema=ota_<device_id>`. The migration files hold no schema name. `migrate` sets `search_path` for its own session.
 - Upgrade runs as a separate one-shot compose service (`migrate`) before `server`.
 - The lock comes before the schema. `migrate` takes a two-key advisory lock `pg_try_advisory_lock(<fixed int4>, hashtext('ota_<device_id>'))` (polled for up to 5 minutes), and only then creates the schema if it is missing.
-- In production #33 creates the schema, so `migrate` needs no CREATE privilege. In dev and CI `migrate` needs CREATE on the database.
+- In production `ota-db-setup` (#33) creates the schema, so `migrate` needs no CREATE privilege. In dev and CI `migrate` needs CREATE on the database.
 - After it takes the lock, the migration session sets `statement_timeout=30min` and `idle_in_transaction_session_timeout=10min`.
 - `migrate` connects directly to Postgres (one connection, no pooler).
 - Models have no schema names. CI checks `upgrade`, `downgrade` and `upgrade` again.
