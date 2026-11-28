@@ -1,0 +1,73 @@
+{
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Extract lock helpers into db/lock.py and add owner/app role-name functions",
+      "size": "S",
+      "depends_on": [],
+      "done_when": "cd server && pytest tests/test_db_names.py tests/test_db_migrate.py passes: owner_role('kitchen') gives \"ota_kitchen_owner\" and app_role('kitchen') gives \"ota_kitchen_app\" as quoted identifiers; invalid DEVICE_ID (empty, 41 chars, upper case, quote) is rejected; migrate.py imports _acquire_lock, _release and LOCK_APP_KEY from db/lock.py with no copy left in migrate.py; the existing #32 tests stay green; ruff and mypy report 0 errors",
+      "files": [
+        "server/src/ota_server/db/lock.py",
+        "server/src/ota_server/db/migrate.py",
+        "server/src/ota_server/db/names.py",
+        "server/tests/test_db_names.py",
+        "server/tests/test_db_migrate.py"
+      ],
+      "agent": "python-lead"
+    },
+    {
+      "id": "T2",
+      "title": "setup_instance core: lock, roles, schema, grants, SCRAM passwords, safe errors",
+      "size": "L",
+      "depends_on": ["T1"],
+      "done_when": "cd server && pytest tests/test_db_setup.py passes with an injected fake connect: input and CREATEROLE checks run before the lock; role, schema-owner and flag checks run after the lock in one transaction; CREATE ROLE only behind a pg_roles check; role with other flags or schema with a foreign owner aborts with nothing changed; GRANT owner TO admin WITH SET TRUE on PG16 only (skipped for superuser or existing); default privileges, USAGE (never CREATE), CONNECT and ALTER ROLE SET statements are issued; password set only on create or rotate_passwords, as a SCRAM verifier via sql.Literal; any failure rolls back and unlocks in finally; psycopg errors are re-raised with a fixed message and from None; no password or URL in caplog, exception text or repr; coverage of db/setup.py is at least 90%; ruff and mypy report 0 errors",
+      "files": [
+        "server/src/ota_server/db/setup.py",
+        "server/tests/test_db_setup.py"
+      ],
+      "agent": "python-lead"
+    },
+    {
+      "id": "T3",
+      "title": "Setup settings (admin URL, SecretStr passwords), ota-db-setup CLI and pyproject entry",
+      "size": "M",
+      "depends_on": ["T2"],
+      "done_when": "cd server && pytest tests/test_db_setup_cli.py tests/test_db_setup_settings.py passes: OTA_ADMIN_DATABASE_URL and both password env vars are read from env only; a missing password env var or an invalid DEVICE_ID exits non-zero before any connection; --rotate-passwords is the only way to change a password; exit 0 on success and on no change; one log line per step with no URL and no password; marker password absent from repr/str of settings and from caplog; pyproject lists the ota-db-setup entry point; `cd server && uv run ota-db-setup --help` exits 0; gate.sh passes without Docker",
+      "files": [
+        "server/src/ota_server/db/setup_settings.py",
+        "server/src/ota_server/db/setup_cli.py",
+        "server/pyproject.toml",
+        "server/tests/test_db_setup_cli.py",
+        "server/tests/test_db_setup_settings.py"
+      ],
+      "agent": "python-lead"
+    },
+    {
+      "id": "T4",
+      "title": "Postgres 16 integration tests with a CREATEROLE admin and a superuser",
+      "size": "M",
+      "depends_on": ["T3"],
+      "done_when": "cd server && OTA_TEST_DATABASE_URL=<postgres 16 url> pytest tests/integration/test_setup_pg.py passes for a non-superuser CREATEROLE admin and for a superuser: app role runs SELECT, INSERT, UPDATE, DELETE on migrate tables while CREATE TABLE, DROP TABLE, ALTER TABLE (and CREATE on public) are denied; kitchen and kids_room roles get permission denied on SELECT, INSERT, UPDATE, DELETE and CREATE in the other schema; a second run changes nothing and exits 0; two parallel runs both exit 0 with one role of each kind; migrate upgrade, downgrade, upgrade as the owner role without database CREATE exit 0 (3 of 3); a marker password is absent from logs, exceptions and repr; an admin without CREATEROLE exits non-zero with a clear message; without OTA_TEST_DATABASE_URL pytest reports these tests as skipped and exits 0",
+      "files": [
+        "server/tests/integration/test_setup_pg.py",
+        "server/tests/integration/conftest.py"
+      ],
+      "agent": "python-lead"
+    },
+    {
+      "id": "T5",
+      "title": "Docs: data-model, owner guide db-setup, compose and .env.example notes, alembic OPEN item",
+      "size": "M",
+      "depends_on": ["T3"],
+      "done_when": "grep confirms: docs/guides/db-setup.md exists and holds the ota-db-setup command, the three DB URLs (admin, owner, app), the two manual REVOKE statements, teardown and dev recovery steps, the TEMPORARY decision and the one DEVICE_ID per cluster note; docs/data-model.md describes the owner and app roles, default privileges and role timeouts; .env.example and compose.yaml show the owner URL for migrate and the app URL for server; the OPEN item for #33 in docs/design/alembic-migrations/decision.md is marked closed with a link to this decision; `docker compose config` stays valid; gate.sh stays green without Docker",
+      "files": [
+        "docs/data-model.md",
+        "docs/guides/db-setup.md",
+        "compose.yaml",
+        ".env.example",
+        "docs/design/alembic-migrations/decision.md"
+      ],
+      "agent": "python-lead"
+    }
+  ]
+}
