@@ -21,3 +21,13 @@ def schema_name(device_id: str) -> str:
 def quoted_schema_name(device_id: str) -> sql.Identifier:
     """The schema name as a quoted SQL identifier."""
     return sql.Identifier(schema_name(device_id))
+
+
+def owner_role(device_id: str) -> sql.Identifier:
+    """The owner role ota_<device_id>_owner as a quoted identifier."""
+    return sql.Identifier(schema_name(device_id) + "_owner")
+
+
+def app_role(device_id: str) -> sql.Identifier:
+    """The app role ota_<device_id>_app as a quoted identifier."""
+    return sql.Identifier(schema_name(device_id) + "_app")

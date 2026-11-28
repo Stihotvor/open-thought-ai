@@ -4,7 +4,6 @@ Never logs the database URL.
 """
 
 import logging
-import time
 from collections.abc import Callable
 
 from alembic import command
@@ -13,12 +12,19 @@ from sqlalchemy import Connection, text
 
 from ota_server.db.engine import base_config
 from ota_server.db.engine import connect as _connect
+from ota_server.db.lock import (
+    LOCK_APP_KEY as LOCK_APP_KEY,
+)
+from ota_server.db.lock import (
+    LOCK_POLL_SECONDS,
+    LOCK_WAIT_SECONDS,
+    LockTimeoutError,
+    acquire_lock,
+    release_lock,
+)
 from ota_server.db.names import quoted_schema_name, schema_name
 from ota_server.db.settings import DbSettings
 
-LOCK_APP_KEY = 0x4F544149  # ASCII "OTAI"
-LOCK_WAIT_SECONDS = 300.0
-LOCK_POLL_SECONDS = 1.0
 DDL_LOCK_TIMEOUT = "30s"
 RUN_STATEMENT_TIMEOUT = "30min"
 RUN_IDLE_IN_TRANSACTION_TIMEOUT = "10min"
@@ -48,36 +54,12 @@ def _config(connection: Connection, schema: str) -> Config:
     return config
 
 
-def _acquire_lock(connection: Connection, schema: str, wait: float, poll: float) -> None:
-    query = text("SELECT pg_try_advisory_lock(:app, hashtext(:schema))")
-    deadline = time.monotonic() + wait
-    while True:
-        if connection.execute(query, {"app": LOCK_APP_KEY, "schema": schema}).scalar():
-            return
-        if time.monotonic() >= deadline:
-            log.error("migration lock wait exceeded %.0f s for schema %s", wait, schema)
-            raise MigrationError("timed out waiting for the migration lock")
-        time.sleep(poll)
-
-
 def _ensure_schema(connection: Connection, device_id: str, schema: str) -> None:
     found = connection.execute(text("SELECT to_regnamespace(:schema)"), {"schema": schema})
     if found.scalar() is None:
         identifier = quoted_schema_name(device_id).as_string()
         connection.execute(text(f"CREATE SCHEMA {identifier}"))
     connection.commit()
-
-
-def _release(connection: Connection, schema: str) -> None:
-    """Roll back and unlock. A failure here is logged (class name only), never raised."""
-    try:
-        connection.rollback()
-        connection.execute(
-            text("SELECT pg_advisory_unlock(:app, hashtext(:schema))"),
-            {"app": LOCK_APP_KEY, "schema": schema},
-        )
-    except Exception as exc:
-        log.error("cannot release the migration lock (%s)", type(exc).__name__)
 
 
 def _run_locked(
@@ -87,7 +69,10 @@ def _run_locked(
     waits: tuple[float, float],
 ) -> None:
     schema = schema_name(settings.device_id)
-    _acquire_lock(connection, schema, *waits)
+    try:
+        acquire_lock(connection, schema, *waits)
+    except LockTimeoutError:
+        raise MigrationError("timed out waiting for the migration lock") from None
     try:
         connection.commit()
         # Finite backstops for the run itself; the try-lock polling needs no override.
@@ -103,7 +88,7 @@ def _run_locked(
         connection.commit()
         run(_config(connection, schema))
     finally:
-        _release(connection, schema)
+        release_lock(connection, schema)
 
 
 def migrate(
