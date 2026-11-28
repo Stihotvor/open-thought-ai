@@ -61,3 +61,64 @@ def role_url(admin_url: str) -> Callable[[str, str], str]:
         return url.render_as_string(hide_password=False)
 
     return build
+
+
+def _drop_role_cascade(engine: Engine, role: str) -> None:
+    """Drop one role and what it owns or was granted. Superuser connection, autocommit."""
+    with engine.connect() as conn:
+        found = conn.execute(text("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": role}).first()
+        if found is not None:
+            conn.execute(text(f'DROP OWNED BY "{role}" CASCADE'))
+            conn.execute(text(f'DROP ROLE "{role}"'))
+
+
+@pytest.fixture
+def temp_role(admin_engine: Engine) -> Iterator[Callable[[str], tuple[str, str]]]:
+    """Factory: create a LOGIN role with the given extra flags. Returns (name, password)."""
+    created: list[str] = []
+
+    def make(flags: str) -> tuple[str, str]:
+        name, password = "ota_adm_" + uuid.uuid4().hex[:12], uuid.uuid4().hex
+        with admin_engine.connect() as conn:
+            conn.execute(text(f"CREATE ROLE {name} LOGIN {flags} PASSWORD '{password}'"))
+            if "CREATEROLE" in flags.split():
+                # The admin creates the schema, so it needs CREATE on the database.
+                # The owner role never gets this right.
+                db = conn.engine.url.database
+                conn.execute(text(f'GRANT CREATE ON DATABASE "{db}" TO {name}'))
+        created.append(name)
+        return name, password
+
+    yield make
+    for name in reversed(created):
+        _drop_role_cascade(admin_engine, name)
+
+
+@pytest.fixture(params=["superuser", "createrole"])
+def setup_admin_url(
+    request: pytest.FixtureRequest,
+    admin_url: str,
+    role_url: Callable[[str, str], str],
+    temp_role: Callable[[str], tuple[str, str]],
+) -> str:
+    """The admin URL for setup: the test superuser, or a non-superuser CREATEROLE role."""
+    if request.param == "superuser":
+        return admin_url
+    name, password = temp_role("CREATEROLE NOSUPERUSER")
+    return role_url(name, password)
+
+
+@pytest.fixture
+def devices(admin_engine: Engine, device_id: str, setup_admin_url: str) -> Iterator[list[str]]:
+    """Unique DEVICE_IDs of the test. Their schemas and cluster-wide roles are dropped after.
+
+    Depends on setup_admin_url so the admin role is dropped last.
+    """
+    ids = [device_id]
+    yield ids
+    for ident in ids:
+        schema = quoted_schema_name(ident).as_string()
+        with admin_engine.connect() as conn:
+            conn.execute(text(f"DROP SCHEMA IF EXISTS {schema} CASCADE"))
+        for kind in ("owner", "app"):
+            _drop_role_cascade(admin_engine, f"ota_{ident}_{kind}")
