@@ -8,13 +8,12 @@ services:
   server:
     build: ./server
     # All settings in .env (OTA_PIPELINE, model roles, MCP secrets) reach the server.
+    # OTA_DATABASE_URL there is the APP url (DML only). The owner url is never in .env.
     # The entries below add defaults and required checks on top.
     env_file: .env
     environment:
       OTA_DEVICE_ID: ${OTA_DEVICE_ID:?set OTA_DEVICE_ID in .env}
       OTA_DEVICE_TOKEN_SHA256: ${OTA_DEVICE_TOKEN_SHA256:?set OTA_DEVICE_TOKEN_SHA256 in .env}
-      # The server runs as the app role (DML only). See docs/guides/db-setup.md.
-      OTA_DATABASE_URL: ${OTA_APP_DATABASE_URL:?set OTA_APP_DATABASE_URL in .env}
       OTA_LANGUAGE: ${OTA_LANGUAGE:-en}
       OTA_VOLUME: ${OTA_VOLUME:-60}
     ports:
@@ -31,14 +30,14 @@ services:
     pids_limit: 128
 
   # One-shot: applies the database migrations, then exits. Postgres is a host service.
-  # Runs as the owner role (DDL). OTA_OWNER_DATABASE_URL must point straight at Postgres,
-  # never at a pooler. Run ota-db-setup once first (docs/guides/db-setup.md).
+  # Runs as the owner role (DDL). Its only env file is .env.migrate, where OTA_DATABASE_URL
+  # is the OWNER url. It must point straight at Postgres, never at a pooler. Run ota-db-setup once first (docs/guides/db-setup.md).
   migrate:
     build: ./server
     command: ["ota-migrate"]
+    env_file: .env.migrate
     environment:
       OTA_DEVICE_ID: ${OTA_DEVICE_ID:?set OTA_DEVICE_ID in .env}
-      OTA_DATABASE_URL: ${OTA_OWNER_DATABASE_URL:?set OTA_OWNER_DATABASE_URL in .env}
     restart: "no"
     read_only: true
     cap_drop: [ALL]

@@ -7,6 +7,7 @@ OPEN: confirm the exact Postgres and Qdrant versions on the home stack.
 - `DEVICE_ID` must match `^[a-z0-9_]{1,40}$`. The server refuses to start otherwise.
 - Schema `ota_<device_id>`, owned by the owner role `ota_<device_id>_owner`. The owner role runs `migrate` (DDL). It needs no `CREATE` on the database.
 - The app role `ota_<device_id>_app` runs the server. It has `USAGE` on the schema (never `CREATE`) and DML on the tables. It is not a member of the owner role.
+- URLs: the server gets the app URL from `.env`. `migrate` gets the owner URL from `.env.migrate`. The server never sees the owner URL.
 - Both roles are `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT`. Role names are cluster-wide.
 - Default privileges: `ALTER DEFAULT PRIVILEGES FOR ROLE <owner> IN SCHEMA` gives the app role DML on new tables and `USAGE, SELECT, UPDATE` on new sequences.
 - `ota-db-setup` creates the roles and the schema. See `docs/guides/db-setup.md`. The two `REVOKE` statements on shared objects are manual.

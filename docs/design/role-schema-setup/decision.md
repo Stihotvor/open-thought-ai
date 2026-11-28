@@ -47,3 +47,10 @@ Each answer comes from the docs with the safest default. The user may change any
 - OPEN: the home stack Postgres version and `CREATEROLE` rights. The PG16 membership rules need the non-superuser integration test.
 - A pooler would break the session lock (inherited from #32).
 - The Postgres statement log can still show `CREATE ROLE` text, but only with the SCRAM verifier.
+
+## Review (2026-11-29)
+Verdict: PASS WITH WARNINGS. Gate: 1070 passed. Integration: 85 passed on Postgres 16. QA: 25 pass, 10 partial, 4 not-automated, 0 fail.
+- Fixed: the server container received the owner URL through the env file (high). Now `migrate` reads its own env file with the owner URL and `server` reads the main env file with the app URL only. `ota-db-setup` reads the process environment only. An existing role that is a member of another role aborts the run. Setup sets `lock_timeout` and `statement_timeout`. Smaller structure fixes (one settings class, no private cross-module names).
+- Rejected: revoke the admin membership after `CREATE SCHEMA`. The admin keeps ADMIN OPTION on the roles it creates, so a revoke adds no isolation. The guide says to treat the admin credential as high value.
+- Accepted risks (in the guide): the app role can change `alembic_version`. Any role with CONNECT can hold the advisory lock. PostgreSQL 15 or newer is required.
+- Follow-ups: restrict the app role on `alembic_version`; one base settings class for `settings.py` and `setup_settings.py`; move the SCRAM and connect helpers out of `setup.py`.

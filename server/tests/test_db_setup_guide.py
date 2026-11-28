@@ -15,8 +15,11 @@ ALEMBIC = REPO / "docs" / "design" / "alembic-migrations" / "decision.md"
 GUIDE_TEXT = (
     "ota-db-setup",
     "OTA_ADMIN_DATABASE_URL",
-    "OTA_OWNER_DATABASE_URL",
-    "OTA_APP_DATABASE_URL",
+    ".env.migrate",
+    "ADMIN OPTION",
+    "PostgreSQL 15",
+    "alembic_version",
+    "advisory lock",
     "OTA_OWNER_DB_PASSWORD",
     "OTA_APP_DB_PASSWORD",
     "--rotate-passwords",
@@ -63,20 +66,34 @@ def test_data_model_has_text(text: str) -> None:
     assert text in _read(MODEL)
 
 
-def test_migrate_uses_the_owner_url() -> None:
+def test_migrate_reads_only_the_migrate_env_file() -> None:
     block = _service(_read(COMPOSE), "migrate")
-    assert "OTA_DATABASE_URL: ${OTA_OWNER_DATABASE_URL:?" in block
+    assert "env_file: .env.migrate\n" in block
+    assert "OTA_DATABASE_URL:" not in block
+    assert "OTA_DEVICE_ID: ${OTA_DEVICE_ID:?" in block
 
 
-def test_server_uses_the_app_url() -> None:
+def test_server_has_no_database_url_mapping() -> None:
     block = _service(_read(COMPOSE), "server")
-    assert "OTA_DATABASE_URL: ${OTA_APP_DATABASE_URL:?" in block
+    assert "env_file: .env\n" in block
+    assert "OTA_DATABASE_URL:" not in block
+    assert "OWNER" not in block
 
 
-def test_env_example_has_both_urls() -> None:
+def test_env_example_has_the_app_url_only() -> None:
     text = _read(ENV_EXAMPLE)
-    assert re.search(r"^OTA_OWNER_DATABASE_URL=\S*_owner:", text, re.MULTILINE)
-    assert re.search(r"^OTA_APP_DATABASE_URL=\S*_app:", text, re.MULTILINE)
+    assert re.search(r"^OTA_DATABASE_URL=\S*_app:", text, re.MULTILINE)
+    assert "OTA_OWNER_DATABASE_URL" not in text
+    assert "OTA_APP_DATABASE_URL" not in text
+
+
+def test_env_migrate_example_has_the_owner_url() -> None:
+    text = _read(REPO / ".env.migrate.example")
+    assert re.search(r"^OTA_DATABASE_URL=\S*_owner:", text, re.MULTILINE)
+
+
+def test_env_migrate_is_git_ignored() -> None:
+    assert ".env.migrate" in _read(REPO / ".gitignore").splitlines()
 
 
 def test_alembic_open_item_is_closed() -> None:
