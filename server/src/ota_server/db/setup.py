@@ -6,11 +6,10 @@ admin URL or a password; database errors become a fixed message.
 
 import logging
 from collections.abc import Callable
-from typing import Any, Protocol
+from typing import Any
 
 import psycopg.errors
 from psycopg import sql
-from pydantic import SecretStr
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.pool import NullPool
 
@@ -23,25 +22,21 @@ from ota_server.db.lock import (
     release_lock,
 )
 from ota_server.db.names import app_role, owner_role, quoted_schema_name, schema_name
+from ota_server.db.setup_settings import SetupSettings
 
 ROLE_FLAGS = "LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT"
 # rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolcanlogin, rolinherit
 EXPECTED_FLAGS = (False, False, False, False, False, True, False)
 APP_TIMEOUTS = (("statement_timeout", "10s"), ("idle_in_transaction_session_timeout", "30s"))
 PG16 = 160000
+WORK_LOCK_TIMEOUT = "30s"
+WORK_STATEMENT_TIMEOUT = "5min"
 
 log = logging.getLogger(__name__)
 
 
 class SetupError(RuntimeError):
     """Setup failed. The message is fixed and never holds a URL, a password or a driver text."""
-
-
-class SetupSettings(Protocol):
-    device_id: str
-    admin_database_url: SecretStr | None
-    owner_db_password: SecretStr
-    app_db_password: SecretStr
 
 
 Connect = Callable[[SetupSettings], Connection]
@@ -105,7 +100,14 @@ def _role_exists(connection: Connection, name: str) -> bool:
     ).first()
     if row is None:
         return False
-    if tuple(row) != EXPECTED_FLAGS:
+    member = connection.execute(
+        text(
+            "SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member"
+            " WHERE r.rolname = :name LIMIT 1"
+        ),
+        {"name": name},
+    ).first()
+    if tuple(row) != EXPECTED_FLAGS or member is not None:
         raise SetupError("an existing role has unexpected flags; nothing was changed")
     return True
 
@@ -136,11 +138,11 @@ def _ensure_role(
     steps: list[str],
     encrypt: Encrypt,
     role: sql.Identifier,
+    kind: str,
     password: str,
     rotate: bool,
 ) -> None:
     """Create the role behind a pg_roles check, or rotate its password when asked."""
-    kind = "owner" if _plain(role).endswith("_owner") else "app"
     if not _role_exists(connection, _plain(role)):
         _create_role(connection, role, _verifier(connection, encrypt, password, role))
         _step(steps, f"create_{kind}_role")
@@ -229,12 +231,17 @@ def _apply(
 ) -> list[str]:
     steps: list[str] = []
     owner, app = owner_role(settings.device_id), app_role(settings.device_id)
-    _ensure_role(connection, steps, encrypt, owner, _password(settings, True), rotate)
-    _ensure_role(connection, steps, encrypt, app, _password(settings, False), rotate)
+    _ensure_role(connection, steps, encrypt, owner, "owner", _password(settings, True), rotate)
+    _ensure_role(connection, steps, encrypt, app, "app", _password(settings, False), rotate)
     _ensure_schema(connection, steps, settings.device_id, owner, superuser)
     _grant_privileges(connection, steps, settings.device_id, owner, app)
     _alter_role_settings(connection, steps, settings.device_id, owner, app)
     return steps
+
+
+def _set_work_timeouts(connection: Connection) -> None:
+    connection.execute(text(f"SET LOCAL lock_timeout = '{WORK_LOCK_TIMEOUT}'"))
+    connection.execute(text(f"SET LOCAL statement_timeout = '{WORK_STATEMENT_TIMEOUT}'"))
 
 
 def _run_locked(
@@ -252,6 +259,7 @@ def _run_locked(
         raise SetupError("timed out waiting for the setup lock") from None
     try:
         connection.commit()
+        _set_work_timeouts(connection)
         steps = _apply(connection, settings, superuser, rotate, encrypt)
         connection.commit()
         return steps

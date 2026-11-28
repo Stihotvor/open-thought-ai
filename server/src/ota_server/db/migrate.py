@@ -13,9 +13,6 @@ from sqlalchemy import Connection, text
 from ota_server.db.engine import base_config
 from ota_server.db.engine import connect as _connect
 from ota_server.db.lock import (
-    LOCK_APP_KEY as LOCK_APP_KEY,
-)
-from ota_server.db.lock import (
     LOCK_POLL_SECONDS,
     LOCK_WAIT_SECONDS,
     LockTimeoutError,

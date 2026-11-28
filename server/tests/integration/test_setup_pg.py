@@ -384,6 +384,18 @@ def test_role_with_wrong_flags_aborts(cfg: SetupSettings, admin_engine: Engine) 
     assert owner
 
 
+def test_role_member_of_another_role_aborts(cfg: SetupSettings, admin_engine: Engine) -> None:
+    _, app = role_names(cfg.device_id)
+    with admin_engine.connect() as conn:
+        conn.execute(text(f"CREATE ROLE {app} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT"))
+        conn.execute(text(f"GRANT pg_read_all_data TO {app}"))
+    before = snapshot(admin_engine, cfg.device_id)
+    with pytest.raises(SetupError, match="unexpected flags; nothing was changed"):
+        setup_instance(cfg)
+    assert role_count(admin_engine, cfg.device_id) == 1
+    assert snapshot(admin_engine, cfg.device_id) == before
+
+
 # --- rotate ---
 
 

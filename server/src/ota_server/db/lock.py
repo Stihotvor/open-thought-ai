@@ -23,7 +23,7 @@ def acquire_lock(connection: Connection, schema: str, wait: float, poll: float) 
         if connection.execute(query, {"app": LOCK_APP_KEY, "schema": schema}).scalar():
             return
         if time.monotonic() >= deadline:
-            log.error("migration lock wait exceeded %.0f s for schema %s", wait, schema)
+            log.error("advisory lock wait exceeded %.0f s for schema %s", wait, schema)
             raise LockTimeoutError("timed out waiting for the migration lock")
         time.sleep(poll)
 
@@ -37,4 +37,4 @@ def release_lock(connection: Connection, schema: str) -> None:
             {"app": LOCK_APP_KEY, "schema": schema},
         )
     except Exception as exc:
-        log.error("cannot release the migration lock (%s)", type(exc).__name__)
+        log.error("cannot release the advisory lock (%s)", type(exc).__name__)

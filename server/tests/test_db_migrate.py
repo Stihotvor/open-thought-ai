@@ -8,7 +8,8 @@ from alembic.config import Config
 from sqlalchemy import Connection
 from sqlalchemy.exc import OperationalError
 
-from ota_server.db.migrate import LOCK_APP_KEY, MigrationError, migrate
+from ota_server.db.lock import LOCK_APP_KEY
+from ota_server.db.migrate import MigrationError, migrate
 from ota_server.db.settings import DbSettings
 
 URL = "postgresql+psycopg://user:s3cretpw@db.example:5432/ota"

@@ -3,12 +3,12 @@
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from ota_server.config import ENV_FILE
 from ota_server.db.names import DEVICE_ID_PATTERN
 
 
 class SetupSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="OTA_", env_file=ENV_FILE, extra="ignore")
+    # Process environment only: the admin secrets come from the shell, never from a file.
+    model_config = SettingsConfigDict(env_prefix="OTA_", env_file=None, extra="ignore")
 
     device_id: str = Field(pattern=f"^{DEVICE_ID_PATTERN.pattern}$")
     # Admin URL, direct to Postgres. Secrets are hidden from repr and str.

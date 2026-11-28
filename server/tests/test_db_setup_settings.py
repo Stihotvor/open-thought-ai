@@ -51,3 +51,7 @@ def test_invalid_device_id_fails(monkeypatch: pytest.MonkeyPatch, bad: str) -> N
     monkeypatch.setenv("OTA_DEVICE_ID", bad)
     with pytest.raises(ValidationError):
         load()
+
+
+def test_only_the_process_environment_is_read() -> None:
+    assert SetupSettings.model_config.get("env_file") is None

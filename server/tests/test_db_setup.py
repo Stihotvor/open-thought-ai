@@ -37,6 +37,7 @@ class FakeConnection:
             "pg_try_advisory_lock": True,
             "server_version_num": 160000,
             "FROM pg_roles WHERE rolname": None,
+            "pg_auth_members": None,
             "FROM pg_namespace": None,
             "pg_has_role": False,
             "current_database": "appdb",
@@ -89,7 +90,7 @@ def run(conn: FakeConnection, **kw: Any) -> list[str]:
     def connect(_settings: Any) -> Connection:
         return conn  # type: ignore[return-value]
 
-    return setup_instance(Settings(), connect=connect, encrypt=fake_encrypt, **kw)
+    return setup_instance(Settings(), connect=connect, encrypt=fake_encrypt, **kw)  # type: ignore[arg-type]
 
 
 def test_check_order() -> None:
@@ -131,7 +132,7 @@ def test_connect_failure_is_fixed_message() -> None:
         raise OSError(MARKER)
 
     with pytest.raises(SetupError) as info:
-        setup_instance(Settings(), connect=connect)
+        setup_instance(Settings(), connect=connect)  # type: ignore[arg-type]
     assert MARKER not in str(info.value)
     assert info.value.__cause__ is None
     assert info.value.__suppress_context__
@@ -285,3 +286,21 @@ def test_no_secrets_anywhere(fail: str | None, caplog: pytest.LogCaptureFixture)
     assert MARKER not in caplog.text
     assert MARKER not in repr(Settings.owner_db_password)
     assert MARKER not in "\n".join(conn.events)
+
+
+def test_role_that_is_a_member_of_another_role_aborts() -> None:
+    conn = FakeConnection(**{"FROM pg_roles WHERE rolname": GOOD_FLAGS, "pg_auth_members": (1,)})
+    with pytest.raises(SetupError, match="unexpected flags; nothing was changed"):
+        run(conn)
+    assert conn.ddl() == []
+    assert "rollback" in conn.events
+
+
+def test_work_transaction_sets_local_timeouts() -> None:
+    conn = FakeConnection()
+    run(conn)
+    first_commit = conn.events.index("commit")
+    lock = conn.index("SET LOCAL lock_timeout = '30s'")
+    stmt = conn.index("SET LOCAL statement_timeout = '5min'")
+    assert first_commit < lock < conn.index("rolcanlogin")
+    assert first_commit < stmt < conn.index("rolcanlogin")
