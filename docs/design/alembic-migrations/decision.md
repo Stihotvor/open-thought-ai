@@ -31,6 +31,6 @@ Rules the build must follow (from the dba review):
 - `ota_server.db` becomes the one place for names, settings, engine and migration code. #33 and #34 call it.
 - New dependencies: `alembic`, `sqlalchemy`, `psycopg[binary]`.
 - CI gets a Postgres 16 job. `gate.sh` stays green without Docker.
-- OPEN for #33: split an owner role (DDL, used by `migrate`) from a runtime role (DML only).
+- CLOSED (#33): the owner role (DDL, used by `migrate`) is split from the runtime role (DML only). See `docs/design/role-schema-setup/decision.md`.
 - OPEN: home stack Postgres version and any PgBouncer.
 - The image must carry `pg_dump` at the server major version before #34 uses it.
