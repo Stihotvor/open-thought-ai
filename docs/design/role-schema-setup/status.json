@@ -2,5 +2,12 @@
   "T1": {
     "state": "done",
     "note": "gate green"
+  },
+  "T2": {
+    "state": "done",
+    "note": "23 tests, 100% cov; PG16 paths untested until T4"
+  },
+  "T3": {
+    "state": "doing"
   }
 }
