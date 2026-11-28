@@ -3,6 +3,7 @@ sdkconfig.old
 __pycache__/
 .venv/
 .env
+.env.migrate
 *.pyc
 .ruff_cache/
 .pytest_cache/
