@@ -102,6 +102,6 @@ erDiagram
 Not used in the MVP. Pending "continue" text and confirm state live in server memory (one device per instance). Removed from required services.
 
 ## Backup
-- Nightly `pg_dump -n ota_<device_id> -Fc`, then a Qdrant snapshot of the collection. RPO 24 h. RTO target 1 h.
-- `pg_dump -n` before each migration (#34, not part of #32). Safe to defer: migration 0001 runs on an empty schema. The image must carry `pg_dump` before this is built.
-- Monthly restore test into a scratch schema and collection.
+- Nightly `pg_dump -n ota_<device_id> -Fc`, then a Qdrant snapshot of the collection. RPO 24 h. RTO 1 h.
+- `pg_dump -n` before each migration (#34). It runs after the lock and before the migration, for upgrade and for downgrade.
+- Monthly restore test into a scratch database and a scratch collection. See `docs/guides/backup.md`.
