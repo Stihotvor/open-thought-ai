@@ -1,0 +1,13 @@
+"""The Status page. T1 holds a stub; a later task fills it."""
+
+from fastapi import APIRouter, Request
+from starlette.responses import Response
+
+router = APIRouter()
+
+
+@router.get("/")
+def status(request: Request) -> Response:
+    templates = request.app.state.web_templates
+    response: Response = templates.TemplateResponse(request, "base.html", {"title": "Status"})
+    return response
