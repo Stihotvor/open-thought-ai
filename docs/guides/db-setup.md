@@ -57,6 +57,12 @@ The `TEMPORARY` privilege keeps the PostgreSQL default. Every role can create te
 ## One DEVICE_ID per cluster
 Role names are cluster-wide. Use one DEVICE_ID per cluster. Two databases in one cluster must not share a DEVICE_ID.
 
+## Retention job
+The retention job deletes conversations older than `retention_days`. See `docs/data-model.md` for the rules.
+- Use `--dry-run` to count the rows the job would delete. It deletes nothing.
+- A cron entry is optional. The server can run the job on its own.
+- After a long backlog, take `pg_dump -n ota_<id>` before the first run. The delete cannot be undone.
+
 ## Teardown
 The script has no `DROP`. Do these steps by hand, as an admin.
 1. Run `DROP OWNED BY ota_<id>_app;`.

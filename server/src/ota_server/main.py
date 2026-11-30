@@ -3,12 +3,13 @@
 import asyncio
 import logging
 from collections.abc import AsyncIterator
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 
 from fastapi import FastAPI
 
 from .config import Settings, get_settings, model_env
 from .db.check import check_startup
+from .db.settings import DbSettings
 from .endpoints import voice_roles
 from .gateway import router
 from .mcp.config import load_servers
@@ -19,6 +20,7 @@ from .mcp.toolfilter import HashToolFilter
 from .pipeline import VoicePipeline
 from .providers import ModelClient, make_http_client
 from .reply import ReplySource
+from .retention_loop import retention_loop
 from .session import echo
 
 log = logging.getLogger(__name__)
@@ -45,10 +47,27 @@ async def start_mcp_sources(settings: Settings, stack: AsyncExitStack) -> list[M
 
 
 @asynccontextmanager
+async def retention_task() -> AsyncIterator["asyncio.Task[None] | None"]:
+    """The retention loop task, only when OTA_DATABASE_URL is set. Cancelled on exit."""
+    db_settings = DbSettings()  # type: ignore[call-arg]
+    if db_settings.database_url is None:
+        yield None
+        return
+    task = asyncio.create_task(retention_loop(db_settings))
+    try:
+        yield task
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
+@asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()  # fail at startup on missing or invalid settings
     await asyncio.to_thread(check_startup)
     async with AsyncExitStack() as stack:
+        await stack.enter_async_context(retention_task())
         application.state.reply_source = await start_reply_source(settings, stack)
         application.state.mcp_sources = await start_mcp_sources(settings, stack)
         yield
