@@ -2,13 +2,20 @@
 
 import os
 from functools import lru_cache
+from ipaddress import IPv4Address, IPv6Address, ip_address
 from typing import Literal
 
 from dotenv import dotenv_values
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ENV_FILE = ".env"
+
+
+def parse_clients(text: str) -> frozenset[IPv4Address | IPv6Address]:
+    """Split on commas, strip, drop blanks, parse each as an IP (ValueError on a bad one)."""
+    parts = (part.strip() for part in text.split(","))
+    return frozenset(ip_address(part) for part in parts if part)
 
 
 class Settings(BaseSettings):
@@ -32,6 +39,21 @@ class Settings(BaseSettings):
     # Hosts that skip the MCP SSRF check: comma-separated names or IPs (env OTA_MCP_ALLOWED_HOSTS).
     # A plain str: pydantic-settings would JSON-decode a collection field (D8).
     mcp_allowed_hosts: str = ""
+
+    # Web pages (issue #35): off by default. Peers that may open them: comma-separated IPs.
+    # A plain str for the same reason as mcp_allowed_hosts. A bad IP stops startup.
+    web_enabled: bool = False
+    web_allowed_clients: str = "127.0.0.1,::1"
+
+    @field_validator("web_allowed_clients")
+    @classmethod
+    def _check_clients(cls, value: str) -> str:
+        parse_clients(value)
+        return value
+
+    @property
+    def allowed_clients(self) -> frozenset[IPv4Address | IPv6Address]:
+        return parse_clients(self.web_allowed_clients)
 
     @property
     def allowed_hosts(self) -> frozenset[str]:

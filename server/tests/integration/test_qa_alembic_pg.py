@@ -222,7 +222,7 @@ def test_qa_029_030_downgrade_flag(settings: DbSettings, admin_engine: Engine) -
         migrate(settings, downgrade=True)
     assert run(admin_engine, f"SELECT version_num FROM {s}.alembic_version") == rev
     assert run(admin_engine, f"SELECT count(*) FROM {s}.settings") == 1
-    migrate(settings, downgrade=True, allow_downgrade=True)
+    migrate(settings, downgrade=True, allow_downgrade=True, downgrade_target="base")
     assert (
         run(
             admin_engine, "SELECT to_regclass(:n)", {"n": f"{schema_name(settings.device_id)}.turn"}

@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<p><a href="/history">Back to history</a></p>
+{% if not page.items %}
+<p>No turns</p>
+{% endif %}
+{% for turn in page.items %}
+<div class="turn">
+<p><strong>{{ turn.role }}</strong> {{ turn.created_at }}</p>
+<p>{{ turn.text }}{% if turn.truncated %} <em>truncated</em>{% endif %}</p>
+</div>
+{% endfor %}
+{% if page.next_after is not none %}
+<p><a href="/history/{{ conversation_id }}?after={{ page.next_after }}">next</a></p>
+{% endif %}
+{% endblock %}

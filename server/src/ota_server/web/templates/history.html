@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+{% if not page.items %}
+<p>No conversations yet</p>
+{% else %}
+<ul>
+{% for item in page.items %}
+<li><a href="/history/{{ item.id }}">{{ item.started_at }}</a>{% if item.ended_at %} to {{ item.ended_at }}{% else %} (open){% endif %}</li>
+{% endfor %}
+</ul>
+{% endif %}
+{% if page.next_cursor %}
+<p><a href="/history?cursor={{ page.next_cursor | urlencode }}">next</a></p>
+{% endif %}
+{% endblock %}

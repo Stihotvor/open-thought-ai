@@ -20,8 +20,12 @@ def acquire_lock(connection: Connection, schema: str, wait: float, poll: float) 
     query = text("SELECT pg_try_advisory_lock(:app, hashtext(:schema))")
     deadline = time.monotonic() + wait
     while True:
-        if connection.execute(query, {"app": LOCK_APP_KEY, "schema": schema}).scalar():
+        got = connection.execute(query, {"app": LOCK_APP_KEY, "schema": schema}).scalar()
+        if got:
             return
+        # End the poll transaction while waiting: an idle open one would block
+        # CREATE INDEX CONCURRENTLY in the runner that holds the lock.
+        connection.commit()
         if time.monotonic() >= deadline:
             log.error("advisory lock wait exceeded %.0f s for schema %s", wait, schema)
             raise LockTimeoutError("timed out waiting for the migration lock")

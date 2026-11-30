@@ -22,6 +22,7 @@ from .providers import ModelClient, make_http_client
 from .reply import ReplySource
 from .retention_loop import retention_loop
 from .session import echo
+from .web import mount_web
 
 log = logging.getLogger(__name__)
 
@@ -73,10 +74,11 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         yield
 
 
-def create_app() -> FastAPI:
+def create_app(settings: Settings | None = None) -> FastAPI:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     application = FastAPI(title="open-thought-ai server", lifespan=lifespan)
     application.include_router(router)
+    mount_web(application, settings or get_settings())
 
     @application.get("/healthz")
     def healthz() -> dict[str, str]:
@@ -85,4 +87,14 @@ def create_app() -> FastAPI:
     return application
 
 
-app = create_app()
+_app: FastAPI | None = None
+
+
+def __getattr__(name: str) -> FastAPI:
+    """`ota_server.main:app`, built on first use so that importing this module needs no settings."""
+    global _app  # pylint: disable=global-statement
+    if name != "app":
+        raise AttributeError(name)
+    if _app is None:
+        _app = create_app()
+    return _app

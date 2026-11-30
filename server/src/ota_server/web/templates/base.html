@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ title }} - open-thought-ai</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<nav>
+<a href="/">Status</a>
+<a href="/mcp">MCP servers</a>
+<a href="/tools">Tools</a>
+<a href="/settings">Settings</a>
+<a href="/history">History</a>
+</nav>
+<main>
+<h1>{{ title }}</h1>
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

@@ -12,7 +12,7 @@ OPEN: confirm the exact Postgres and Qdrant versions on the home stack.
 - Default privileges: `ALTER DEFAULT PRIVILEGES FOR ROLE <owner> IN SCHEMA` gives the app role DML on new tables and `USAGE, SELECT, UPDATE` on new sequences.
 - `ota-db-setup` creates the roles and the schema. See `docs/guides/db-setup.md`. The two `REVOKE` statements on shared objects are manual.
 - Names are built in one function and quoted with `psycopg.sql.Identifier`.
-- Connection: `search_path=ota_<device_id>` per connection. Pool `pool_size=2, max_overflow=3`.
+- Connection: `search_path=ota_<device_id>` per connection. Pool `pool_size=2, max_overflow=3`. For web pages, use short-lived direct connections (read-only transactions, at most 3 at once).
   Budget: N instances × 5 ≤ `max_connections` − other users.
 - Role timeouts on the app role: `statement_timeout=10s` and `idle_in_transaction_session_timeout=30s`. Both roles get `search_path`.
 - Qdrant: collection `ota_<device_id>_mem_<model_tag>`. Per-instance API key if the Qdrant version supports JWT RBAC; otherwise one shared key (accepted risk, documented).
@@ -85,7 +85,7 @@ erDiagram
 - `secret_headers` = `{ "Header-Name": "MCP_SECRET_<NAME>" }`, `CHECK (jsonb_typeof(secret_headers)='object')`.
   Values must be env names with the `MCP_SECRET_` prefix. Secret values never enter Postgres.
 - `tool`: unique `(mcp_server_id, name)`. New tools: `enabled=false`, `confirm=true`. `schema_hash` change → `enabled=false`, re-approval in UI.
-- Indexes: `turn (conversation_id, id)`, `conversation (coalesce(ended_at, started_at))`.
+- Indexes: `turn (conversation_id, id)`, `conversation (coalesce(ended_at, started_at), id)` named `ix_conversation_last_activity_id` (migration 0002 replaced `ix_conversation_last_activity`). A failed concurrent build leaves an INVALID index: check `pg_index.indisvalid` and drop it before a retry.
 
 ## Retention and deletion
 - Daily job deletes **whole conversations** where `coalesce(ended_at, started_at) < now() - retention_days`, in batches of 500. Turns go by cascade.
