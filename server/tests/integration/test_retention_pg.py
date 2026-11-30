@@ -17,12 +17,15 @@ from pydantic import SecretStr
 from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.pool import NullPool
 
+from ota_server.db.lock import LOCK_APP_KEY
 from ota_server.db.migrate import migrate
-from ota_server.db.names import quoted_schema_name
+from ota_server.db.names import quoted_schema_name, schema_name
 from ota_server.db.retention import (
     AGE,
     CUTOFF_SQL,
     DELETE_SQL,
+    LOCK_SQL,
+    LOCK_SUFFIX,
     OLD,
     RetentionResult,
     run_retention,
@@ -187,6 +190,13 @@ def test_1500_rows_use_3_batches(admin_engine: Engine, instance: Instance) -> No
     assert spy.commits >= 3
 
 
+def test_501_rows_use_batches_500_and_1(admin_engine: Engine, instance: Instance) -> None:
+    seed(admin_engine, instance, 501, OLD_DAYS)  # QA-009
+    result, spy = run_spied(instance, batch=500)
+    assert result == RetentionResult("ok", 501)
+    assert spy.batches == [500, 1]
+
+
 # --- cutoff ---
 
 
@@ -220,6 +230,34 @@ def test_ended_at_set_and_null(admin_engine: Engine, instance: Instance) -> None
     assert old_count(admin_engine, instance) == 0
 
 
+def test_retention_days_change_between_runs(admin_engine: Engine, instance: Instance) -> None:
+    seed(admin_engine, instance, 1, 60)  # QA-011
+    assert run_retention(instance.settings) == RetentionResult("ok", 0)
+    with admin_engine.connect() as conn:
+        conn.execute(text(f"UPDATE {instance.schema}.settings SET retention_days = 30"))
+    assert run_retention(instance.settings) == RetentionResult("ok", 1)
+    assert total_count(admin_engine, instance) == 0
+
+
+def test_old_started_at_with_recent_ended_at_stays(
+    admin_engine: Engine, instance: Instance
+) -> None:
+    with admin_engine.connect() as conn:  # QA-012
+        conn.execute(text(f"UPDATE {instance.schema}.settings SET retention_days = 30"))
+        conn.execute(
+            text(
+                f"INSERT INTO {instance.schema}.conversation (started_at, ended_at) VALUES "
+                "(now() - interval '100 days', now() - interval '10 days')"
+            )
+        )
+    assert run_retention(instance.settings) == RetentionResult("ok", 0)
+    assert total_count(admin_engine, instance) == 1
+
+
+def test_dry_run_on_empty_database(instance: Instance) -> None:
+    assert run_retention(instance.settings, dry_run=True) == RetentionResult("ok", 0)  # QA-027
+
+
 # --- cascade ---
 
 
@@ -235,6 +273,14 @@ def test_no_orphan_turns(admin_engine: Engine, instance: Instance) -> None:
     )
     assert orphans == 0
     assert scalar(admin_engine, f"SELECT count(*) FROM {instance.schema}.turn") == 12
+
+
+def test_all_turns_of_one_conversation_are_deleted(
+    admin_engine: Engine, instance: Instance
+) -> None:
+    seed(admin_engine, instance, 1, OLD_DAYS, turns=3)  # QA-044
+    assert run_retention(instance.settings) == RetentionResult("ok", 1)
+    assert scalar(admin_engine, f"SELECT count(*) FROM {instance.schema}.turn") == 0
 
 
 # --- repeat and parallel ---
@@ -269,6 +315,27 @@ def test_two_parallel_runs(admin_engine: Engine, instance: Instance) -> None:
     assert {r.status for r in results} <= {"ok", "busy"}
     assert sum(r.deleted for r in results) == 1500  # each row is deleted once
     assert old_count(admin_engine, instance) == 0
+
+
+def test_busy_lock_returns_at_once(
+    admin_engine: Engine, instance: Instance, admin_url: str
+) -> None:
+    seed(admin_engine, instance, 5, OLD_DAYS)  # QA-022
+    name = schema_name(instance.settings.device_id) + LOCK_SUFFIX
+    holder_engine = create_engine(admin_url, poolclass=NullPool)
+    try:
+        with holder_engine.connect() as holder:
+            got = holder.execute(text(LOCK_SQL), {"app": LOCK_APP_KEY, "name": name}).scalar()
+            assert got is True
+            started = time.perf_counter()
+            result = run_retention(instance.settings)
+            elapsed = time.perf_counter() - started
+            holder.rollback()
+    finally:
+        holder_engine.dispose()
+    assert result == RetentionResult("busy", 0)
+    assert elapsed < 5
+    assert total_count(admin_engine, instance) == 5
 
 
 def test_locked_row_is_skipped(admin_engine: Engine, instance: Instance, admin_url: str) -> None:

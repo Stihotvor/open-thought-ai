@@ -52,6 +52,14 @@ def test_dry_run(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[
     assert "42" in capsys.readouterr().out
 
 
+def test_unknown_option_exits_2(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = patch(monkeypatch, "ok")  # QA-029
+    with pytest.raises(SystemExit) as exc:
+        main(["--force"], load=load)
+    assert exc.value.code == 2
+    assert fake.calls == []
+
+
 def test_normal_run(monkeypatch: pytest.MonkeyPatch) -> None:
     fake = patch(monkeypatch, "ok")
     assert main([], load=load) == 0
