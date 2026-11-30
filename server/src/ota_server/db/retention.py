@@ -27,7 +27,8 @@ OLD = f"{AGE} < :cutoff"  # strict: a row at the cutoff stays
 
 SETTINGS_SQL = "SELECT retention_days FROM settings"
 CUTOFF_SQL = "SELECT now() - make_interval(days => CAST(:d AS integer))"
-LOCK_SQL = "SELECT pg_try_advisory_xact_lock(:app, hashtext(CAST(:schema AS text) || ':retention'))"
+LOCK_SUFFIX = ":retention"  # a different key from migrate, so the two never block each other
+LOCK_SQL = "SELECT pg_try_advisory_xact_lock(:app, hashtext(CAST(:name AS text)))"
 COUNT_SQL = f"SELECT count(*) FROM conversation WHERE {OLD}"
 DELETE_SQL = (
     "DELETE FROM conversation WHERE id IN ("  # nosec B608 - constants only
@@ -74,7 +75,9 @@ def _delete_batches(
     deleted = 0
     try:
         while True:
-            locked = connection.execute(text(LOCK_SQL), {"app": LOCK_APP_KEY, "schema": schema})
+            locked = connection.execute(
+                text(LOCK_SQL), {"app": LOCK_APP_KEY, "name": schema + LOCK_SUFFIX}
+            )
             if not locked.scalar():
                 log.info("retention lock is busy")
                 return RetentionResult("busy", deleted)

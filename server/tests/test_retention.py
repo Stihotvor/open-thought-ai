@@ -159,8 +159,8 @@ def test_lock_is_the_first_statement_of_each_batch() -> None:
     ]
     assert len(locks) == 2
     for sql, args in locks:
-        assert "hashtext" in sql and "':retention'" in sql
-        assert args == {"app": LOCK_APP_KEY, "schema": "ota_dev"}
+        assert "hashtext" in sql
+        assert args == {"app": LOCK_APP_KEY, "name": "ota_dev:retention"}
 
 
 def test_statement_timeout_halves_the_batch() -> None:
