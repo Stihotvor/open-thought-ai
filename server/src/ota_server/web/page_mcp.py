@@ -1,22 +1,18 @@
 """The MCP servers page (decision rule 11). No connection is opened."""
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from starlette.responses import Response
 
-from ..config import get_settings
+from ..config import Settings
 from ..mcp.config import load_servers
+from .page_data import env_settings, live_sources, render
 from .views_live import build_mcp_servers
 
 router = APIRouter()
 
 
 @router.get("/mcp")
-def mcp(request: Request) -> Response:
-    configs = load_servers(get_settings().mcp_servers_file)
-    sources = getattr(request.app.state, "mcp_sources", [])
-    servers = build_mcp_servers(configs, sources)
-    templates = request.app.state.web_templates
-    response: Response = templates.TemplateResponse(
-        request, "mcp_servers.html", {"title": "MCP servers", "servers": servers}
-    )
-    return response
+def mcp(request: Request, settings: Settings = Depends(env_settings)) -> Response:
+    configs = load_servers(settings.mcp_servers_file)
+    servers = build_mcp_servers(configs, live_sources(request))
+    return render(request, "mcp_servers.html", "MCP servers", servers=servers)

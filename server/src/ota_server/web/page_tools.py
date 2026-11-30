@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Request
 from starlette.responses import Response
 
+from .page_data import live_sources, render
 from .views_live import build_tools
 
 router = APIRouter()
@@ -10,9 +11,4 @@ router = APIRouter()
 
 @router.get("/tools")
 def tools(request: Request) -> Response:
-    rows = build_tools(getattr(request.app.state, "mcp_sources", []))
-    templates = request.app.state.web_templates
-    response: Response = templates.TemplateResponse(
-        request, "tools.html", {"title": "Tools", "tools": rows}
-    )
-    return response
+    return render(request, "tools.html", "Tools", tools=build_tools(live_sources(request)))

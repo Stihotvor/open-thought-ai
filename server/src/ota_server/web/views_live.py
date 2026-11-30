@@ -3,9 +3,17 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
-from typing import Any
+from typing import Protocol
 
+from ..hub.types import ToolSpec
 from ..mcp.config import McpServerConfig
+
+
+class LiveSource(Protocol):
+    name: str
+
+    def specs(self) -> Sequence[ToolSpec]: ...
+
 
 DB_OK = "ok"
 DB_UNAVAILABLE = "unavailable"
@@ -32,7 +40,7 @@ class StatusView:
 
 
 def build_status(
-    pipeline: str, database: str, configs: Sequence[McpServerConfig], sources: Sequence[Any]
+    pipeline: str, database: str, configs: Sequence[McpServerConfig], sources: Sequence[LiveSource]
 ) -> StatusView:
     tools = sum(len(source.specs()) for source in sources)
     return StatusView(pipeline, database, len(configs), len(sources), tools, package_version())
@@ -49,7 +57,7 @@ class McpServerView:
 
 
 def build_mcp_servers(
-    configs: Sequence[McpServerConfig], sources: Sequence[Any]
+    configs: Sequence[McpServerConfig], sources: Sequence[LiveSource]
 ) -> tuple[McpServerView, ...]:
     """Header names and MCP_SECRET_* names only: no stdio env values, no args, no URL."""
     live = {source.name: source for source in sources}
@@ -78,7 +86,7 @@ class ToolView:
     confirm: bool
 
 
-def build_tools(sources: Sequence[Any]) -> tuple[ToolView, ...]:
+def build_tools(sources: Sequence[LiveSource]) -> tuple[ToolView, ...]:
     return tuple(
         ToolView(spec.full_name, spec.description, spec.confirm)
         for source in sources

@@ -18,7 +18,7 @@ from ota_server.db.settings import DbSettings
 from ota_server.hub.types import ToolSpec
 from ota_server.main import create_app
 from ota_server.mcp.config import McpServerConfig
-from ota_server.web import page_data, page_mcp, page_status, queries
+from ota_server.web import page_data, page_mcp, queries
 
 SCRIPT = "<script>alert(1)</script>"
 DIGEST = "ab" * 32
@@ -82,7 +82,7 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
     path = tmp_path / "servers.json"
     path.write_text(json.dumps(entries))
     monkeypatch.setenv("OTA_MCP_SERVERS_FILE", str(path))
-    monkeypatch.setattr(page_status, "db_conn", fake_conn)
+    monkeypatch.setattr(page_data, "db_conn", fake_conn)
     monkeypatch.setattr(queries, "list_conversations", lambda _c, _cur: [])
     monkeypatch.setattr(queries, "conversation_exists", lambda _c, _i: True)
     monkeypatch.setattr(
@@ -164,9 +164,9 @@ def test_headers_on_404_and_500() -> None:
     def boom() -> None:
         raise RuntimeError(HEADER_SECRET)
 
-    app.add_api_route("/boom", boom)
+    app.add_api_route("/tools/boom", boom)
     client = TestClient(app, client=("127.0.0.1", 5000), raise_server_exceptions=False)
-    for path, status in (("/nope", 404), ("/boom", 500)):
+    for path, status in (("/static/nope", 404), ("/tools/boom", 500)):
         response = client.get(path)
         assert response.status_code == status
         assert "default-src 'none'" in response.headers["content-security-policy"]

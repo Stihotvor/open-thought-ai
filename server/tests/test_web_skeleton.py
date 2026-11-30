@@ -117,15 +117,23 @@ def test_security_headers_on_every_web_response(monkeypatch: pytest.MonkeyPatch)
     def boom() -> None:
         raise RuntimeError("boom")
 
-    app.add_api_route("/boom", boom)
+    app.add_api_route("/tools/boom", boom)
     client = client_for(app, "127.0.0.1")
-    for path, status in (("/", 200), ("/no-such-page", 404), ("/boom", 500)):
+    for path, status in (("/", 200), ("/static/no-such", 404), ("/tools/boom", 500)):
         response = client.get(path)
         assert response.status_code == status
         assert response.headers["content-security-policy"] == CSP
         assert response.headers["x-content-type-options"] == "nosniff"
         assert response.headers["referrer-policy"] == "no-referrer"
         assert response.headers["cache-control"] == "no-store"
+
+
+def test_healthz_has_no_web_headers(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = enabled_app(monkeypatch)
+    response = client_for(app, "127.0.0.1").get("/healthz")
+    assert response.status_code == 200
+    assert "content-security-policy" not in response.headers
+    assert "cache-control" not in response.headers
 
 
 def test_every_stub_page_is_guarded_and_served(monkeypatch: pytest.MonkeyPatch) -> None:

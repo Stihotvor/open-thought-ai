@@ -2,27 +2,26 @@
 
 import logging
 
-from fastapi import APIRouter, HTTPException, Request
-from sqlalchemy import text
+from fastapi import APIRouter, Depends, HTTPException, Request
 from starlette.responses import Response
 
-from ..config import get_settings
+from ..config import Settings
 from ..db.settings import DbSettings
 from ..mcp.config import load_servers
-from .db import db_conn
+from . import queries
+from .page_data import Opener, conn_factory, db_settings, env_settings, live_sources, render
 from .views_live import DB_NOT_CONFIGURED, DB_OK, DB_UNAVAILABLE, build_status
 
 router = APIRouter()
 log = logging.getLogger(__name__)
 
 
-def database_state() -> str:
-    settings = DbSettings()  # type: ignore[call-arg]
-    if settings.database_url is None:
+def database_state(db: DbSettings, opener: Opener) -> str:
+    if db.database_url is None:
         return DB_NOT_CONFIGURED
     try:
-        with db_conn(settings) as conn:
-            conn.execute(text("SELECT 1"))
+        with opener(db) as conn:
+            queries.ping(conn)
     except HTTPException:
         return DB_UNAVAILABLE
     except Exception as exc:  # the page must not fail when the database does
@@ -32,14 +31,16 @@ def database_state() -> str:
 
 
 @router.get("/")
-def status(request: Request) -> Response:
-    settings = get_settings()
-    sources = getattr(request.app.state, "mcp_sources", [])
+def status(
+    request: Request,
+    settings: Settings = Depends(env_settings),
+    db: DbSettings = Depends(db_settings),
+    opener: Opener = Depends(conn_factory),
+) -> Response:
     view = build_status(
-        settings.pipeline, database_state(), load_servers(settings.mcp_servers_file), sources
+        settings.pipeline,
+        database_state(db, opener),
+        load_servers(settings.mcp_servers_file),
+        live_sources(request),
     )
-    templates = request.app.state.web_templates
-    response: Response = templates.TemplateResponse(
-        request, "status.html", {"title": "Status", "view": view}
-    )
-    return response
+    return render(request, "status.html", "Status", view=view)

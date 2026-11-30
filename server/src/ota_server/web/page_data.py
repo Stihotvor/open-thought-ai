@@ -19,8 +19,14 @@ def db_settings() -> DbSettings:
     return DbSettings()  # type: ignore[call-arg]  # values come from the environment
 
 
-def env_settings() -> Settings:
-    return Settings()  # type: ignore[call-arg]  # values come from the environment
+def env_settings(request: Request) -> Settings:
+    settings: Settings = request.app.state.web_settings
+    return settings
+
+
+def live_sources(request: Request) -> list[Any]:
+    sources: list[Any] = getattr(request.app.state, "mcp_sources", None) or []
+    return sources
 
 
 def conn_factory() -> Opener:

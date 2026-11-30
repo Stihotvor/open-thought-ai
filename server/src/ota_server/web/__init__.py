@@ -19,6 +19,7 @@ def mount_web(app: FastAPI, settings: Settings) -> None:
     if not settings.web_enabled:
         return
     env = Environment(loader=FileSystemLoader(HERE / "templates"), autoescape=True)
+    app.state.web_settings = settings
     app.state.web_allowed_clients = settings.allowed_clients
     app.state.web_templates = Jinja2Templates(env=env)
     app.add_middleware(SecurityHeadersMiddleware)

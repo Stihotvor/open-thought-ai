@@ -52,3 +52,7 @@ def conversation_exists(conn: Connection, conversation_id: str) -> bool:
 def list_turns(conn: Connection, conversation_id: str, after: int) -> list[Row]:
     params = {"id": conversation_id, "after": after}
     return list(conn.execute(text(TURNS_SQL), params).mappings().all())
+
+
+def ping(conn: Connection) -> None:
+    conn.execute(text("SELECT 1"))

@@ -1,4 +1,4 @@
-"""Security headers on every web response, also 404 and 500 (decision rule 6)."""
+"""Security headers on every web-path response, also 404 and 500 (decision rule 6)."""
 
 import logging
 
@@ -17,17 +17,21 @@ HEADERS = {
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "no-store",
 }
-SKIPPED_PATHS = frozenset({"/healthz"})
+WEB_PREFIXES = ("/mcp", "/tools", "/settings", "/history", "/static")
+
+
+def is_web_path(path: str) -> bool:
+    return path == "/" or path.startswith(WEB_PREFIXES)
 
 
 class SecurityHeadersMiddleware:
-    """Pure ASGI, so it can also answer a route that raises. WebSockets and /healthz pass."""
+    """Pure ASGI, so it can also answer a route that raises. Non-web paths pass untouched."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope["path"] in SKIPPED_PATHS:
+        if scope["type"] != "http" or not is_web_path(scope["path"]):
             await self.app(scope, receive, send)
             return
         started = False

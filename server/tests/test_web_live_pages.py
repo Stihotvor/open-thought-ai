@@ -15,7 +15,7 @@ from ota_server.config import Settings, get_settings
 from ota_server.hub.types import ToolSpec
 from ota_server.main import create_app
 from ota_server.mcp.config import McpServerConfig
-from ota_server.web import page_mcp, page_status
+from ota_server.web import page_data, page_mcp
 
 DIGEST = "0" * 64
 PIN = "sha256:" + "a" * 64
@@ -94,7 +94,7 @@ def fake_db(monkeypatch: pytest.MonkeyPatch, fail: bool) -> None:
     def db_conn(settings: Any) -> Iterator[FakeConn]:
         yield FakeConn(fail)
 
-    monkeypatch.setattr(page_status, "db_conn", db_conn)
+    monkeypatch.setattr(page_data, "db_conn", db_conn)
     monkeypatch.setenv("OTA_DATABASE_URL", "postgresql://u:p@h/d")
 
 
