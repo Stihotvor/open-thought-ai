@@ -19,6 +19,7 @@ dependencies = [
 [project.scripts]
 ota-migrate = "ota_server.db.cli:main"
 ota-db-setup = "ota_server.db.setup_cli:main"
+ota-retention = "ota_server.db.retention_cli:main"
 
 [dependency-groups]
 dev = [
