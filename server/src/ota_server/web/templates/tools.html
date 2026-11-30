@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+{% if tools %}
+<table>
+<tr><th>Tool</th><th>Description</th><th>Confirm</th></tr>
+{% for t in tools %}
+<tr>
+<td>{{ t.full_name }}</td>
+<td>{{ t.description }}</td>
+<td>confirm: {{ "yes" if t.confirm else "no" }}</td>
+</tr>
+{% endfor %}
+</table>
+{% else %}
+<p>No tools</p>
+{% endif %}
+{% endblock %}

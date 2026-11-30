@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+{% if servers %}
+<table>
+<tr><th>Name</th><th>Transport</th><th>State</th><th>Tools</th><th>Header names</th><th>Secret env names</th></tr>
+{% for s in servers %}
+<tr>
+<td>{{ s.name }}</td>
+<td>{{ s.transport }}</td>
+<td>{{ s.state }}</td>
+<td>{{ s.tool_count }}</td>
+<td>{{ s.header_names | join(", ") }}</td>
+<td>{{ s.secret_envs | join(", ") }}</td>
+</tr>
+{% endfor %}
+</table>
+{% else %}
+<p>No MCP servers configured</p>
+{% endif %}
+{% endblock %}

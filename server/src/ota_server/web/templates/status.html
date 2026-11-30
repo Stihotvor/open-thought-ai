@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<ul>
+<li>server: up</li>
+<li>pipeline: {{ view.pipeline }}</li>
+<li>database: {{ view.database }}</li>
+<li>configured servers: {{ view.configured_servers }}</li>
+<li>live servers: {{ view.live_servers }}</li>
+<li>tools: {{ view.tool_count }}</li>
+<li>version: {{ view.version }}</li>
+</ul>
+{% endblock %}
