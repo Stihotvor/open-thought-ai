@@ -1,0 +1,79 @@
+# Backup and restore
+
+The application has no built-in backup. Use the standard Postgres and Qdrant tools. This guide gives the commands.
+
+## What to back up
+- The Postgres schema `ota_<id>`. The `<id>` is your `OTA_DEVICE_ID`.
+- Each Qdrant collection with the prefix `ota_<id>_mem_`.
+
+The dump holds all conversation text. Treat each backup file as private data. Make the backup directory mode 700 and the files mode 600. Copy the files off the host. The commands below do no encryption.
+
+Targets: RPO 24 h and RTO 1 h.
+
+Official references:
+- Postgres: [pg_dump](https://www.postgresql.org/docs/current/app-pgdump.html), [pg_restore](https://www.postgresql.org/docs/current/app-pgrestore.html).
+- Qdrant: [snapshots](https://qdrant.tech/documentation/concepts/snapshots/).
+
+## Before you start
+- Install `pg_dump` and `pg_restore` on a host that can reach Postgres. The server image does not carry them.
+- The major version of `pg_dump` must be at least the server major version. Check both with `pg_dump --version` and `SHOW server_version;`.
+- Give the password with `~/.pgpass` or with `PGPASSWORD`. Do not put it in the command line, because `ps` shows it.
+
+## Postgres dump
+Run this command each night with host cron or a systemd timer. Use the app role (`ota_<id>_app`). It needs read access only.
+
+```bash
+umask 077
+pg_dump -h HOST -U ota_<id>_app -d DB -n ota_<id> -Fc --no-owner --no-acl \
+  -f /backup/ota_<id>_$(date -u +%Y%m%dT%H%M%SZ).dump
+```
+
+Delete old files with your own rule, for example `find /backup -name 'ota_<id>_*.dump' -mtime +7 -delete`.
+
+Run the same command before each `ota-migrate` run. Do it for upgrade and for downgrade. If the dump fails, do not migrate.
+
+## Qdrant snapshot
+Replace `QDRANT` with the Qdrant URL. Add `-H "api-key: $QDRANT_API_KEY"` when the server uses a key.
+
+```bash
+# list the collections and pick the ones with the prefix ota_<id>_mem_
+curl -s "$QDRANT/collections"
+# create a snapshot (the answer holds the snapshot name)
+curl -s -X POST "$QDRANT/collections/NAME/snapshots?wait=true"
+# download it, then delete the copy on the server
+curl -s -o NAME.snapshot "$QDRANT/collections/NAME/snapshots/SNAPSHOT"
+curl -s -X DELETE "$QDRANT/collections/NAME/snapshots/SNAPSHOT"
+```
+
+## Monthly restore test
+Run this test once each month on a throw-away Postgres server and a throw-away Qdrant server. Never run it on real data.
+
+1. Make a fresh dump and a fresh snapshot.
+2. Create an empty scratch database, for example `createdb ota_scratch_test`.
+3. Run `ota-db-setup` on it. See `docs/guides/db-setup.md`.
+4. Restore the dump with the pipeline in "Restore for real" below.
+5. Compare the row count of each table with the source: `conversation`, `turn`, `settings`, `mcp_server`, `tool`. Compare `alembic_version` too.
+6. Restore the Qdrant snapshot into a scratch collection (see below). Compare the point count.
+7. Time the run. Compare it with the RTO of 1 h.
+8. Drop the scratch database and the scratch collection.
+
+If the test fails, stop. Find the cause before the next migration.
+
+## Restore for real
+1. Create a new database. Run `ota-db-setup` on it.
+2. Restore as the admin role with `SET ROLE` to the owner. The owner has no `CREATE` on the database and `ota-db-setup` already made the schema, so the pipeline drops the `CREATE SCHEMA` line. Never use `--clean` or `--create`. Replace `<id>` with the device id.
+   ```bash
+   pg_restore --no-owner --no-acl -f - FILE \
+     | grep -v -e '^SET transaction_timeout = 0;$' -e '^CREATE SCHEMA ota_<id>;$' \
+     | { echo 'SET ROLE ota_<id>_owner;'; cat; } \
+     | psql -X -v ON_ERROR_STOP=1 --single-transaction -d DB
+   ```
+   The `SET transaction_timeout` filter is needed only when `pg_dump` is version 17 or newer and the server is older than 17. The tables then belong to the owner, and the default privileges give the app role DML.
+3. Check that the server runs with the app role.
+4. Restore the Qdrant snapshot into an empty collection:
+   ```bash
+   curl -s -X POST "$QDRANT/collections/NAME/snapshots/upload?priority=snapshot" \
+     -F snapshot=@NAME.snapshot
+   ```
+
+Restore only dumps that you made yourself. The restore runs the dump as SQL.
