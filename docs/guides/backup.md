@@ -35,7 +35,7 @@ docker compose run --rm backup
 
 Add the same command to host cron or to a systemd timer. Compose has no scheduler. Run it once each night.
 
-The script keeps the newest 7 nightly files and the newest 3 pre-migration files. It deletes only files with its own name pattern in its own directory. A failed run never deletes older backups.
+The script keeps the newest 7 nightly files and the newest 3 pre-migration files. It deletes only files with its own name pattern in its own directory. Qdrant archives are pruned the same way, with the same keep count per collection, and only after a successful snapshot. A failed run never deletes older backups.
 
 If Qdrant fails, the script keeps the finished Postgres dump and exits with a non-zero code.
 
@@ -50,7 +50,7 @@ The image carries `pg_dump 17`. The backup stops when the `pg_dump` major versio
 ## Monthly restore test
 Run this test once each month. It proves that you can restore.
 
-You need a throw-away Postgres server. It must hold an empty database named `ota_scratch_allowed`. The test refuses to run on any other server. Never use the production server.
+You need a throw-away Postgres server. It must hold an empty database named `ota_scratch_allowed`. The test refuses to run on a server without it. Do not add this database to your production server.
 
 1. Run `docker compose run --rm backup` to make a fresh backup.
 2. Set `OTA_SCRATCH_ADMIN_URL` to the throw-away server. The role needs `CREATEDB`.
@@ -59,6 +59,11 @@ You need a throw-away Postgres server. It must hold an empty database named `ota
 5. Read the result. The test restores into a new database named `ota_scratch_<random>` and a new collection with the same prefix. It compares row counts, constraints, indexes, `alembic_version` and the turn id sequence. It inserts one turn row and checks that the id continues. It drops only what it created.
 6. Time the run. Write the time down. Compare it with the RTO of 1 h.
 
+Notes on the test:
+- `ota-restore-check` compares the restored copy with the live source. Run it right after a backup on a quiet system, or the counts differ. Version 1 has no manifest.
+- Restore only dumps that you made yourself. The restore runs the dump as SQL on the scratch server.
+- `pg_dump` errors in the logs can name the host and the user. Treat shipped logs as sensitive.
+
 If the test fails, stop. Find the cause before the next migration.
 
 ## Off-site copy
@@ -66,6 +71,13 @@ The backup stays on the same host as the data. Copy the backup directory off the
 
 ## Restore for real
 1. Create a new database. Run `ota-db-setup` on it.
-2. Run `pg_restore --no-owner --no-acl --exit-on-error` as the owner role. Never use `--clean` or `--create`.
+2. Restore as the admin role with `SET ROLE` to the owner. The owner has no `CREATE` on the database and `ota-db-setup` already made the schema, so the pipeline drops the `CREATE SCHEMA` line. Never use `--clean` or `--create`. `pg_dump` 17 adds a setting that servers older than 17 do not know, so the pipeline removes that line too. Replace `<id>` with the device id.
+   ```sh
+   pg_restore --no-owner --no-acl -f - FILE \
+     | grep -v -e '^SET transaction_timeout = 0;$' -e '^CREATE SCHEMA ota_<id>;$' \
+     | { echo 'SET ROLE ota_<id>_owner;'; cat; } \
+     | psql -X -v ON_ERROR_STOP=1 --single-transaction -d DB
+   ```
+   The tables then belong to the owner, and the default privileges give the app role DML.
 3. Check that the server runs with the app role.
 4. Restore the Qdrant snapshot with `POST /collections/<name>/snapshots/upload?priority=snapshot`.
