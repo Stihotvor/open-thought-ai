@@ -48,3 +48,7 @@ Do this check by hand.
 3. Request a page from a LAN client. Expect 404.
 
 This check is manual. We have not yet run it on the real stack.
+
+## Do not put the pages behind a proxy
+The guard trusts only the address of the TCP peer. A reverse proxy or a tunnel on the same host makes every remote client look like 127.0.0.1. Do not run the pages behind one until the admin login (#36) exists.
+Start the server with `--no-proxy-headers` when you run `uvicorn` yourself. The Docker image already does this.

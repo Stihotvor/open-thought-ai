@@ -49,6 +49,17 @@ The dba agent reviewed the data access. Each answer is a rule for the build.
 - Accepted: an active conversation moves up the list when it ends, so paging can skip or repeat it. The guide notes it.
 - OPEN: the index build time and the `left` versus `substr` result are measured in the 200k-turn integration test. The exact Postgres version is still OPEN.
 
+## Review (2026-11-30)
+Security, performance and structure passes ran on the branch. Verdict: PASS WITH WARNINGS. No critical or high finding.
+Fixed in code: the headers middleware now covers web paths only; the status page uses the shared page dependencies and `queries.ping`; one `live_sources` helper; settings come from `app.state`.
+Accepted and recorded:
+- The guard trusts the TCP peer only. A reverse proxy or tunnel on the same host, or the Docker bridge gateway in the allowlist, makes remote clients look local. The guide says: never put the pages behind a same-host proxy before #36. This is the reason for the SSH tunnel advice.
+- Uvicorn proxy headers are off in the Docker CMD. A direct `uvicorn` start must pass `--no-proxy-headers`. The guide says so.
+- `/static` (only `app.css`) is public when the web is on. A mount cannot carry the guard. Do not put anything else in `static/`.
+- Tool descriptions are not cut again on the page: the hub already caps them at 1,000 characters.
+- Under a slow database, many page requests can hold threadpool threads for up to 7 s (2 s semaphore wait plus 5 s connect). The pages are off by default and admin-only. Follow-up: a fail-fast cap and a cached engine if traffic grows.
+- The claim "`admin_guard` is the only seam" is about access control. #36 also changes the CSP in `headers.py` (form-action, script-src for HTMX) and adds write routes.
+
 ## Consequences
 - New package `web/`, new dependency `jinja2`, new settings `OTA_WEB_ENABLED` and `OTA_WEB_ALLOWED_CLIENTS`, migration 0002 (one index), changes to `main.py` and `config.py`.
 - The server opens DB connections per page request for the first time (at most 3 at once).
