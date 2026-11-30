@@ -41,7 +41,7 @@ def version_rows(engine: Engine, device_id: str) -> list[str]:
 
 
 def down(settings: DbSettings) -> None:
-    migrate(settings, downgrade=True, allow_downgrade=True)
+    migrate(settings, downgrade=True, allow_downgrade=True, downgrade_target="base")
 
 
 def test_upgrade_downgrade_upgrade(settings: DbSettings, admin_engine: Engine) -> None:

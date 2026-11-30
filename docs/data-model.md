@@ -85,7 +85,7 @@ erDiagram
 - `secret_headers` = `{ "Header-Name": "MCP_SECRET_<NAME>" }`, `CHECK (jsonb_typeof(secret_headers)='object')`.
   Values must be env names with the `MCP_SECRET_` prefix. Secret values never enter Postgres.
 - `tool`: unique `(mcp_server_id, name)`. New tools: `enabled=false`, `confirm=true`. `schema_hash` change → `enabled=false`, re-approval in UI.
-- Indexes: `turn (conversation_id, id)`, `conversation (coalesce(ended_at, started_at))`.
+- Indexes: `turn (conversation_id, id)`, `conversation (coalesce(ended_at, started_at), id)` named `ix_conversation_last_activity_id` (migration 0002 replaced `ix_conversation_last_activity`). A failed concurrent build leaves an INVALID index: check `pg_index.indisvalid` and drop it before a retry.
 
 ## Retention and deletion
 - Daily job deletes **whole conversations** where `coalesce(ended_at, started_at) < now() - retention_days`, in batches of 500. Turns go by cascade.
