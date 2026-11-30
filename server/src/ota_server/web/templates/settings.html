@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+{% if not configured %}
+<p>Database not configured</p>
+{% endif %}
+<table>
+<tr><th>name</th><th>value</th><th>source</th><th>status</th></tr>
+{% for item in view.items %}
+<tr><td>{{ item.name }}</td><td>{{ item.value }}</td><td>{{ item.source }}</td><td>{{ item.status }}</td></tr>
+{% endfor %}
+</table>
+{% endblock %}
