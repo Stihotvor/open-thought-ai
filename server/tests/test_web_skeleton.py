@@ -158,7 +158,8 @@ def test_bad_flag(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_proxy_headers_off() -> None:
     cmd = next(
-        line for line in (SERVER_DIR / "Dockerfile").read_text().splitlines()
+        line
+        for line in (SERVER_DIR / "Dockerfile").read_text().splitlines()
         if line.startswith("CMD")
     )
     assert '"--no-proxy-headers"' in cmd
