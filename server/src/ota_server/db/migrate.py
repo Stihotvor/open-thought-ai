@@ -94,8 +94,8 @@ def _safety_dump(
         return
     try:
         dump_fn(settings.database_url, settings.device_id, settings.backup_dir)
-    except BackupError:
-        raise MigrationError("pre-migration backup failed") from None
+    except BackupError as exc:
+        raise MigrationError(f"pre-migration backup failed: {exc}") from None
 
 
 def _run_locked(

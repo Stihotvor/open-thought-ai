@@ -312,6 +312,8 @@ def test_default_probe_reads_version_and_table_count(monkeypatch: pytest.MonkeyP
         def scalar_one(self) -> object:
             return self.value
 
+    statements: list[str] = []
+
     class Conn:
         def __init__(self) -> None:
             self.values = iter(["160004", 5])
@@ -323,14 +325,71 @@ def test_default_probe_reads_version_and_table_count(monkeypatch: pytest.MonkeyP
             return None
 
         def execute(self, *args: object) -> Result:
+            statements.append(str(args[0]))
             return Result(next(self.values))
 
     class Engine:
-        def connect(self) -> Conn:
+        def begin(self) -> Conn:
             return Conn()
 
         def dispose(self) -> None:
             return None
 
-    monkeypatch.setattr(backup, "create_engine", lambda *a, **k: Engine())
+    engine_kwargs: dict[str, Any] = {}
+
+    def make_engine(*args: object, **kwargs: Any) -> Engine:
+        engine_kwargs.update(kwargs)
+        return Engine()
+
+    monkeypatch.setattr(backup, "create_engine", make_engine)
     assert backup._probe(SecretStr(URL), "ota_kitchen") == (160004, 5)
+    options = engine_kwargs["connect_args"]["options"]
+    assert "-c statement_timeout=30s" in options
+    assert "-c idle_in_transaction_session_timeout=30s" in options
+    assert not any("SET LOCAL" in statement for statement in statements)
+
+
+def test_existing_dir_is_tightened_to_700(tmp_path: Path) -> None:
+    directory = tmp_path / "bk"
+    directory.mkdir()
+    directory.chmod(0o755)
+    run(tmp_path, FakeRunner())
+    assert stat.S_IMODE(directory.stat().st_mode) == 0o700
+
+
+def test_dump_gets_timeout_and_connect_timeout(tmp_path: Path) -> None:
+    runner = FakeRunner()
+    run(tmp_path, runner)
+    _, kwargs = runner.dump_call
+    assert kwargs["timeout"] == backup.DUMP_TIMEOUT_SECONDS == 3600
+    assert kwargs["env"]["PGCONNECT_TIMEOUT"] == "10"
+
+
+def test_dump_timeout_removes_partial_and_does_not_prune(tmp_path: Path) -> None:
+    directory = tmp_path / "bk"
+    directory.mkdir()
+    old = directory / "ota_kitchen.nightly.20200101T000000000000Z.dump"
+    old.write_bytes(b"x")
+
+    def slow(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        if "--version" in argv:
+            return subprocess.CompletedProcess(argv, 0, b"pg_dump (PostgreSQL) 17.0\n", b"")
+        kwargs["stdout"].write(b"partial")
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"], output=MARKER.encode())
+
+    with pytest.raises(BackupError) as info:
+        dump_schema(SecretStr(URL), "kitchen", directory, "nightly", 1, runner=slow, probe=probe_ok)
+    assert str(info.value) == backup.MSG_TIMEOUT
+    assert info.value.__cause__ is None
+    assert sorted(p.name for p in directory.iterdir()) == sorted([backup.LOCK_NAME, old.name])
+
+
+def test_lock_file_open_error_is_fixed_message(tmp_path: Path) -> None:
+    directory = tmp_path / "bk"
+    directory.mkdir()
+    (directory / backup.LOCK_NAME).mkdir()  # opening a directory read-write fails
+    runner = FakeRunner()
+    with pytest.raises(BackupError) as info:
+        run(tmp_path, runner)
+    assert str(info.value) == backup.MSG_LOCK_FILE
+    assert runner.calls == []

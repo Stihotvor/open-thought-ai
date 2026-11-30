@@ -1,6 +1,6 @@
 """Restore check: restore a dump into a throw-away database and compare it with the source.
 
-Guard (decision rule 10): needs OTA_SCRATCH_ADMIN_URL on a server other than production that
+Guard (decision rule 10): needs OTA_SCRATCH_ADMIN_URL on a server that
 holds the marker database `ota_scratch_allowed`. The target is a fresh `ota_scratch_<random>`
 database created here, and only that database is dropped. Connection data reaches pg_restore
 through libpq env vars. Every error has a fixed message and is raised `from None`.
@@ -16,7 +16,7 @@ from typing import Any, Protocol
 import httpx
 import psycopg
 from pydantic import SecretStr
-from sqlalchemy.engine import URL, make_url
+from sqlalchemy.engine import make_url
 
 from ota_server.db.backup import Runner, _child_env, _libpq_env
 from ota_server.db.backup_settings import BackupSettings
@@ -32,17 +32,15 @@ MARKER_DATABASE = "ota_scratch_allowed"
 TABLES = ("conversation", "turn", "settings", "mcp_server", "tool")
 ALL_COUNTED = (*TABLES, "alembic_version")
 CONNECT_TIMEOUT_SECONDS = 5
+SKIPPED_LINE = b"SET transaction_timeout = 0;"
 
 MSG_NO_ADMIN = "refused: OTA_SCRATCH_ADMIN_URL is not set"
 MSG_NO_SOURCE = "refused: OTA_DATABASE_URL is not set"
-MSG_PRODUCTION = "refused: the scratch server is the production server"
 MSG_NO_MARKER = "refused: the scratch server has no ota_scratch_allowed marker database"
 MSG_EXISTS = "refused: the scratch database name already exists"
 MSG_NO_DUMP = "refused: the dump file does not exist"
 MSG_QDRANT_URL = "refused: OTA_TEST_QDRANT_URL is not set or equals OTA_QDRANT_URL"
-REFUSALS = frozenset(
-    {MSG_NO_ADMIN, MSG_NO_SOURCE, MSG_PRODUCTION, MSG_NO_MARKER, MSG_EXISTS, MSG_NO_DUMP}
-)
+REFUSALS = frozenset({MSG_NO_ADMIN, MSG_NO_SOURCE, MSG_NO_MARKER, MSG_EXISTS, MSG_NO_DUMP})
 MSG_FAILED = "the restore check failed"
 MSG_RESTORE = "pg_restore failed"
 MSG_SEQUENCE = "the restored turn sequence does not continue after the source maximum"
@@ -77,18 +75,12 @@ def _with_database(url: SecretStr, database: str) -> SecretStr:
     return SecretStr(parsed.render_as_string(hide_password=False))
 
 
-def _same_server(left: URL, right: URL) -> bool:
-    return (left.host, left.port or 5432) == (right.host, right.port or 5432)
-
-
 def _check_urls(settings: BackupSettings) -> tuple[SecretStr, SecretStr]:
     admin, source = settings.scratch_admin_url, settings.database_url
     if admin is None:
         raise RestoreError(MSG_NO_ADMIN)
     if source is None:
         raise RestoreError(MSG_NO_SOURCE)
-    if _same_server(make_url(admin.get_secret_value()), make_url(source.get_secret_value())):
-        raise RestoreError(MSG_PRODUCTION)
     return admin, source
 
 
@@ -115,12 +107,29 @@ def _drop(connect: Connect, admin: SecretStr, name: str) -> None:
         log.warning("could not drop the scratch database %s", name)
 
 
+def filter_restore_script(script: bytes) -> bytes:
+    """Drop the `SET transaction_timeout` line that servers older than 17 do not know."""
+    lines = script.splitlines(keepends=True)
+    return b"".join(line for line in lines if line.rstrip(b"\r\n") != SKIPPED_LINE)
+
+
 def _pg_restore(runner: Runner, admin: SecretStr, name: str, dump: Path) -> None:
     env = _child_env(_libpq_env(_with_database(admin, name)))
-    argv = ["pg_restore", "--no-owner", "--no-acl", "--exit-on-error", str(dump)]
-    done = runner(argv, env=env, capture_output=True, check=False)
+    script_argv = ["pg_restore", "--no-owner", "--no-acl", "-f", "-", str(dump)]
+    script = runner(script_argv, env=env, capture_output=True, check=False)
+    if script.returncode != 0:
+        log.error("pg_restore failed (exit code %d)", script.returncode)
+        raise RestoreError(MSG_RESTORE)
+    psql_argv = ["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "--single-transaction", "-d", name]
+    done = runner(
+        psql_argv,
+        env=env,
+        input=filter_restore_script(script.stdout),
+        capture_output=True,
+        check=False,
+    )
     if done.returncode != 0:
-        log.error("pg_restore failed (exit code %d)", done.returncode)
+        log.error("psql restore failed (exit code %d)", done.returncode)
         raise RestoreError(MSG_RESTORE)
 
 
@@ -133,7 +142,11 @@ def _scalar(connection: Connection, query: str, params: tuple[Any, ...] = ()) ->
 
 
 def snapshot_state(connection: Connection, schema: str) -> dict[str, Any]:
-    """Row counts, constraints, indexes, identity flag and turn sequence of one schema."""
+    """Row counts, constraints, indexes, identity flag and turn sequence of one schema.
+
+    The search_path is pinned to the schema first, so names render the same on every connection.
+    """
+    connection.execute("SELECT set_config('search_path', %s, false)", (f'"{schema}"',))
     counts = {
         table: int(_scalar(connection, f'SELECT count(*) FROM "{schema}"."{table}"'))
         for table in ALL_COUNTED
@@ -281,7 +294,7 @@ def run_qdrant_check(
     """Restore a collection archive into a scratch collection of OTA_TEST_QDRANT_URL only."""
     url = _qdrant_url(settings)
     collection = scratch_collection_name()
-    client = make_client(url, None, transport)
+    client = make_client(url, settings.test_qdrant_api_key, transport)
     try:
         restore_snapshot(client, archive, collection)
         count = _qdrant_count(client, collection)

@@ -302,3 +302,17 @@ def test_failed_dump_stops_the_run_and_releases(tmp_path: Path) -> None:
     assert "pg_advisory_unlock" in conn.calls
     assert "s3cretpw" not in str(info.value)
     assert info.value.__cause__ is None
+
+
+def test_failed_dump_message_carries_the_fixed_reason(tmp_path: Path) -> None:
+    from ota_server.db.backup import MSG_LOCKED
+
+    conn = FakeConnection(schema_exists=True)
+    spy = DumpSpy(conn)
+
+    def locked(*_a: Any) -> None:
+        raise BackupError(MSG_LOCKED)
+
+    with pytest.raises(MigrationError) as info:
+        Harness(conn).run(_with_backup(tmp_path), dump_fn=locked, has_tables_fn=spy.has_tables)
+    assert str(info.value) == f"pre-migration backup failed: {MSG_LOCKED}"

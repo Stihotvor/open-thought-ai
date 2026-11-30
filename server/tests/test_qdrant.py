@@ -1,6 +1,7 @@
 """Qdrant snapshot client tests, run against httpx.MockTransport."""
 
 import logging
+from collections.abc import Iterator
 from pathlib import Path
 
 import httpx
@@ -139,3 +140,80 @@ def test_unexpected_response_shape_is_fixed_error() -> None:
     with client, pytest.raises(QdrantError):
         qdrant.list_collections(client, PREFIX)
     assert "api-key" not in {k.lower() for k in client.headers}
+
+
+def test_archive_mode_is_600_regardless_of_umask(tmp_path: Path) -> None:
+    import os
+    import stat
+
+    old = os.umask(0)
+    try:
+        with make_client(FakeQdrant()) as client:
+            path = qdrant.snapshot_collection(client, PREFIX + "a", tmp_path)
+    finally:
+        os.umask(old)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert [p.name for p in tmp_path.iterdir()] == [path.name]
+
+
+class _BrokenStream(httpx.SyncByteStream):
+    def __init__(self, error: BaseException) -> None:
+        self.error = error
+
+    def __iter__(self) -> Iterator[bytes]:
+        yield b"first-chunk"
+        raise self.error
+
+
+@pytest.mark.parametrize("error", [OSError("disk full"), KeyboardInterrupt()])
+def test_failed_download_removes_partial_file(tmp_path: Path, error: BaseException) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and "/snapshots/" in request.url.path:
+            return httpx.Response(200, stream=_BrokenStream(error))
+        return FakeQdrant()(request)
+
+    client = qdrant.make_client(
+        SecretStr("http://qdrant.test:6333"), None, transport=httpx.MockTransport(handler)
+    )
+    with client, pytest.raises(type(error)):
+        qdrant.snapshot_collection(client, PREFIX + "a", tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def _archives(directory: Path, collection: str, stamps: list[int]) -> list[Path]:
+    import os
+
+    paths = []
+    for index, stamp in enumerate(stamps):
+        path = directory / f"{collection}--{collection}-{index}-snap.snapshot"
+        path.write_bytes(b"x")
+        os.utime(path, (stamp, stamp))
+        paths.append(path)
+    return paths
+
+
+def test_prune_archives_keeps_newest_per_collection_and_other_files(tmp_path: Path) -> None:
+    a = _archives(tmp_path, PREFIX + "a", [100, 200, 300])
+    b = _archives(tmp_path, PREFIX + "b", [100, 200, 300])
+    foreign = _archives(tmp_path, "other_collection", [1, 2, 3])
+    others = [
+        tmp_path / "ota_dev1.nightly.20200101T000000000000Z.dump",
+        tmp_path / ".backup.lock",
+        tmp_path / f"{PREFIX}a--notes.txt",
+        tmp_path / ".tmp-ab12.part",
+    ]
+    for other in others:
+        other.write_bytes(b"x")
+    sub = tmp_path / f"{PREFIX}a--dir.snapshot"
+    sub.mkdir()
+    qdrant.prune_archives(tmp_path, [PREFIX + "a", PREFIX + "b"], 2)
+    assert [p.exists() for p in a] == [False, True, True]
+    assert [p.exists() for p in b] == [False, True, True]
+    assert all(p.exists() for p in foreign + others)
+    assert sub.exists()
+
+
+def test_prune_archives_rejects_bad_keep_and_missing_dir(tmp_path: Path) -> None:
+    with pytest.raises(ValueError):
+        qdrant.prune_archives(tmp_path, [PREFIX + "a"], 0)
+    qdrant.prune_archives(tmp_path / "missing", [PREFIX + "a"], 1)

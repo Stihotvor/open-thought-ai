@@ -17,6 +17,7 @@ from ota_server.db.qdrant import (
     QdrantError,
     list_collections,
     make_client,
+    prune_archives,
     snapshot_collection,
 )
 
@@ -35,6 +36,7 @@ def _snapshot_all(
     make_client_fn: Callable[..., Any],
     list_fn: Callable[..., list[str]],
     snapshot_fn: Callable[..., Path],
+    prune_fn: Callable[..., None],
 ) -> None:
     assert settings.qdrant_url is not None  # nosec B101 - checked by the caller
     client = make_client_fn(settings.qdrant_url, settings.qdrant_api_key)
@@ -44,6 +46,7 @@ def _snapshot_all(
         return
     for name in names:
         snapshot_fn(client, name, backup_dir)
+    prune_fn(backup_dir, names, settings.keep_nightly)
     log.info("qdrant snapshots done (%d)", len(names))
 
 
@@ -91,6 +94,7 @@ def main(
     make_client_fn: Callable[..., Any] = make_client,
     list_fn: Callable[..., list[str]] = list_collections,
     snapshot_fn: Callable[..., Path] = snapshot_collection,
+    prune_fn: Callable[..., None] = prune_archives,
 ) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     _parser().parse_args(argv)
@@ -99,4 +103,4 @@ def main(
     except Exception as exc:
         log.error("cannot load the backup settings (%s)", type(exc).__name__)
         return 1
-    return _run(settings, dump_fn, (make_client_fn, list_fn, snapshot_fn))
+    return _run(settings, dump_fn, (make_client_fn, list_fn, snapshot_fn, prune_fn))

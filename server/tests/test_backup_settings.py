@@ -16,6 +16,7 @@ ENV_NAMES = (
     "QDRANT_API_KEY",
     "SCRATCH_ADMIN_URL",
     "TEST_QDRANT_URL",
+    "TEST_QDRANT_API_KEY",
     "DATABASE_URL",
     "KEEP_NIGHTLY",
     "KEEP_PRE_MIGRATION",
@@ -42,10 +43,13 @@ def test_secrets_are_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OTA_QDRANT_URL", f"http://u:{URL_MARKER}@q:6333")
     monkeypatch.setenv("OTA_SCRATCH_ADMIN_URL", f"postgresql://a:{URL_MARKER}@h/db")
     monkeypatch.setenv("OTA_TEST_QDRANT_URL", f"http://u:{URL_MARKER}@t:6333")
+    monkeypatch.setenv("OTA_TEST_QDRANT_API_KEY", SECRET_MARKER + "-test")
     settings = BackupSettings()  # type: ignore[call-arg]  # values come from the environment
     for text in (repr(settings), str(settings)):
         assert URL_MARKER not in text
         assert SECRET_MARKER not in text
+    assert settings.test_qdrant_api_key is not None
+    assert settings.test_qdrant_api_key.get_secret_value() == SECRET_MARKER + "-test"
     assert settings.qdrant_api_key is not None
     assert settings.qdrant_api_key.get_secret_value() == SECRET_MARKER
 

@@ -19,5 +19,6 @@ class BackupSettings(BaseSettings):
     qdrant_api_key: SecretStr | None = None
     scratch_admin_url: SecretStr | None = None
     test_qdrant_url: SecretStr | None = None
+    test_qdrant_api_key: SecretStr | None = None
     keep_nightly: int = Field(default=7, ge=1)
     keep_pre_migration: int = Field(default=3, ge=1)

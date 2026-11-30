@@ -27,6 +27,9 @@ KINDS = (NIGHTLY, PRE_MIGRATION)
 LOCK_NAME = ".backup.lock"
 TEMP_PREFIX = ".tmp-"
 CONNECT_TIMEOUT_SECONDS = 5
+DUMP_TIMEOUT_SECONDS = 3600
+PG_CONNECT_TIMEOUT = "10"
+PROBE_OPTIONS = "-c statement_timeout=30s -c idle_in_transaction_session_timeout=30s"
 
 MSG_URL_INVALID = "the database URL is not valid"
 MSG_URL_OPTION = "the database URL has an unsupported query option (only sslmode is allowed)"
@@ -36,6 +39,8 @@ MSG_PROBE = "cannot read the schema state from the database"
 MSG_EMPTY = "the schema is missing or has no tables"
 MSG_LOCKED = "another backup is running"
 MSG_DUMP_FAILED = "pg_dump failed"
+MSG_TIMEOUT = "pg_dump timed out"
+MSG_LOCK_FILE = "cannot open the backup lock file"
 MSG_WRITE = "cannot write the backup file"
 MSG_ARGS = "kind must be nightly or pre-migration and keep must be at least 1"
 
@@ -76,7 +81,7 @@ def _libpq_env(url: SecretStr) -> dict[str, str]:
 
 def _child_env(libpq: dict[str, str]) -> dict[str, str]:
     base = {k: v for k, v in os.environ.items() if k == "PATH"}
-    return {**base, **libpq}
+    return {**base, **libpq, "PGCONNECT_TIMEOUT": PG_CONNECT_TIMEOUT}
 
 
 def _client_major(runner: Runner) -> int:
@@ -95,10 +100,10 @@ def _probe(url: SecretStr, schema: str) -> tuple[int, int]:
     engine = create_engine(
         url.get_secret_value(),
         poolclass=NullPool,
-        connect_args={"connect_timeout": CONNECT_TIMEOUT_SECONDS},
+        connect_args={"connect_timeout": CONNECT_TIMEOUT_SECONDS, "options": PROBE_OPTIONS},
     )
     try:
-        with engine.connect() as connection:
+        with engine.begin() as connection:
             version = int(connection.execute(text("SHOW server_version_num")).scalar_one())
             tables = connection.execute(
                 text(
@@ -125,7 +130,10 @@ def _check_state(url: SecretStr, schema: str, runner: Runner, probe: Probe) -> N
 
 
 def _open_lock(directory: Path) -> int:
-    descriptor = os.open(directory / LOCK_NAME, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        descriptor = os.open(directory / LOCK_NAME, os.O_CREAT | os.O_RDWR, 0o600)
+    except OSError:
+        raise _fail(MSG_LOCK_FILE) from None
     try:
         fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
@@ -137,6 +145,7 @@ def _open_lock(directory: Path) -> int:
 def _ensure_dir(directory: Path) -> None:
     try:
         os.makedirs(directory, mode=0o700, exist_ok=True)
+        os.chmod(directory, 0o700)
     except OSError:
         raise _fail(MSG_WRITE) from None
 
@@ -150,7 +159,14 @@ def _run_dump(runner: Runner, schema: str, env: dict[str, str], temp: Path, fina
     argv = ["pg_dump", "-n", schema, "-Fc", "--no-owner", "--no-acl"]
     descriptor = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "wb") as handle:
-        done = runner(argv, env=env, stdout=handle, stderr=subprocess.PIPE, check=False)
+        done = runner(
+            argv,
+            env=env,
+            stdout=handle,
+            stderr=subprocess.PIPE,
+            check=False,
+            timeout=DUMP_TIMEOUT_SECONDS,
+        )
         if done.returncode != 0:
             _log_failure(done)
             raise _fail(MSG_DUMP_FAILED) from None
@@ -225,6 +241,8 @@ def dump_schema(
         prune(directory, kind, keep, device_id)
     except OSError:
         raise _fail(MSG_WRITE) from None
+    except subprocess.TimeoutExpired:
+        raise _fail(MSG_TIMEOUT) from None
     except BackupError:
         raise
     except Exception:

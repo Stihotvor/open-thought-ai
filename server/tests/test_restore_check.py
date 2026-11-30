@@ -20,6 +20,7 @@ from ota_server.db.restore_check import RestoreError, run_qdrant_check, run_rest
 PW = "admin-pw-marker-3301"
 SRC_PW = "src-pw-marker-4412"
 QDRANT_KEY = "qdrant-key-marker-5523"
+TEST_KEY = "test-qdrant-key-marker-6634"
 ADMIN_URL = f"postgresql+psycopg://admin:{PW}@scratch.example:5432/postgres"
 SOURCE_URL = f"postgresql+psycopg://app:{SRC_PW}@prod.example:5432/otadb"
 
@@ -108,14 +109,24 @@ class FakeServer:
 
 
 class FakeRunner:
-    def __init__(self, server: FakeServer, rc: int = 0, tweak: Callable[..., Any] | None = None):
+    def __init__(
+        self,
+        server: FakeServer,
+        rc: int = 0,
+        tweak: Callable[..., Any] | None = None,
+        restore_rc: int = 0,
+    ):
         self.server = server
         self.rc = rc
+        self.restore_rc = restore_rc
         self.tweak = tweak
         self.calls: list[tuple[list[str], dict[str, Any]]] = []
 
     def __call__(self, argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
         self.calls.append((list(argv), kwargs))
+        if argv[0] == "pg_restore":
+            script = b"SET transaction_timeout = 0;\nSET x = 1;\nCREATE TABLE t ();\n"
+            return subprocess.CompletedProcess(argv, self.restore_rc, script, f"boom {PW}".encode())
         state = _state()
         if self.tweak:
             self.tweak(state)
@@ -145,6 +156,7 @@ def _settings(monkeypatch: pytest.MonkeyPatch, **env: str | None) -> BackupSetti
         "OTA_TEST_QDRANT_URL": "http://test-qdrant.example:6333",
         "OTA_QDRANT_URL": "http://prod-qdrant.example:6333",
         "OTA_QDRANT_API_KEY": QDRANT_KEY,
+        "OTA_TEST_QDRANT_API_KEY": TEST_KEY,
         **env,
     }
     for key, value in values.items():
@@ -166,10 +178,9 @@ def _run(server: FakeServer, settings: BackupSettings, dump: Path, runner: FakeR
     ("env", "marker"),
     [
         ({"OTA_SCRATCH_ADMIN_URL": None}, True),
-        ({"OTA_SCRATCH_ADMIN_URL": "postgresql://a:x@prod.example:5432/postgres"}, True),
         ({}, False),
     ],
-    ids=["missing", "production", "no-marker"],
+    ids=["missing", "no-marker"],
 )
 def test_guard_refuses(
     monkeypatch: pytest.MonkeyPatch, dump: Path, env: dict[str, str | None], marker: bool
@@ -181,6 +192,13 @@ def test_guard_refuses(
     assert str(info.value) in restore_check.REFUSALS
     assert runner.calls == []
     assert not any(s.startswith("CREATE") for s in server.statements)
+
+
+def test_same_host_as_source_is_allowed(monkeypatch: pytest.MonkeyPatch, dump: Path) -> None:
+    server = FakeServer()
+    admin = "postgresql+psycopg://admin:x@prod.example:5432/postgres"
+    _run(server, _settings(monkeypatch, OTA_SCRATCH_ADMIN_URL=admin), dump, FakeRunner(server))
+    assert any(s.startswith("CREATE DATABASE") for s in server.statements)
 
 
 def test_guard_refuses_existing_target(monkeypatch: pytest.MonkeyPatch, dump: Path) -> None:
@@ -213,15 +231,37 @@ def test_restore_command(monkeypatch: pytest.MonkeyPatch, dump: Path) -> None:
     created = [s for s in server.statements if s.startswith("CREATE DATABASE")]
     assert len(created) == 1
     assert re.fullmatch(r'CREATE DATABASE "ota_scratch_[0-9a-f]{16}"', created[0])
+    assert len(runner.calls) == 2
     argv, kwargs = runner.calls[0]
     assert argv[0] == "pg_restore"
-    assert {"--no-owner", "--no-acl", "--exit-on-error"} <= set(argv)
+    assert {"--no-owner", "--no-acl"} <= set(argv)
+    assert argv[argv.index("-f") + 1] == "-"
+    assert "-d" not in argv
     assert "--clean" not in argv
     assert "--create" not in argv
     assert argv[-1] == str(dump)
-    assert kwargs["env"]["PGDATABASE"] in created[0]
-    assert kwargs["env"]["PGHOST"] == "scratch.example"
-    assert PW not in " ".join(argv)
+    assert kwargs["capture_output"] is True
+    psql, psql_kwargs = runner.calls[1]
+    assert psql[0] == "psql"
+    assert {"-X", "-q", "--single-transaction"} <= set(psql)
+    assert "ON_ERROR_STOP=1" in psql
+    assert psql[psql.index("-d") + 1] == psql_kwargs["env"]["PGDATABASE"]
+    assert psql_kwargs["env"]["PGDATABASE"] in created[0]
+    assert psql_kwargs["env"]["PGHOST"] == "scratch.example"
+    assert psql_kwargs["input"] == b"SET x = 1;\nCREATE TABLE t ();\n"
+    assert b"transaction_timeout" not in psql_kwargs["input"]
+    assert PW not in " ".join(argv + psql)
+
+
+def test_restore_failure_of_either_step_is_fixed(
+    monkeypatch: pytest.MonkeyPatch, dump: Path
+) -> None:
+    for restore_rc, rc in ((1, 0), (0, 1)):
+        server = FakeServer()
+        runner = FakeRunner(server, rc=rc, restore_rc=restore_rc)
+        with pytest.raises(RestoreError, match="pg_restore failed"):
+            _run(server, _settings(monkeypatch), dump, runner)
+        assert len(runner.calls) == (1 if restore_rc else 2)
 
 
 # --- Drop only own database -----------------------------------------------------------------
@@ -317,7 +357,8 @@ def test_qdrant_uses_only_test_url(monkeypatch: pytest.MonkeyPatch, archive: Pat
     assert count == 4
     assert seen
     assert {r.url.host for r in seen} == {"test-qdrant.example"}
-    assert all("api-key" not in r.headers for r in seen)
+    assert all(r.headers["api-key"] == TEST_KEY for r in seen)
+    assert not any(QDRANT_KEY in str(r.headers) for r in seen)
     assert any(r.method == "DELETE" and "ota_scratch_" in r.url.path for r in seen)
 
 
@@ -363,9 +404,9 @@ def test_no_secrets_anywhere(
     with pytest.raises(RestoreError) as info:
         _run(server, settings, dump, runner)
     seen = " ".join([caplog.text, repr(info.value), str(info.value), repr(settings), str(settings)])
-    for marker in (PW, SRC_PW, QDRANT_KEY):
+    for marker in (PW, SRC_PW, QDRANT_KEY, TEST_KEY):
         assert marker not in seen
-        assert marker not in " ".join(runner.calls[0][0])
+        assert all(marker not in " ".join(call[0]) for call in runner.calls)
     assert info.value.__cause__ is None
 
 
@@ -379,3 +420,19 @@ def test_connect_failure_is_fixed(monkeypatch: pytest.MonkeyPatch, dump: Path) -
         )
     assert PW not in repr(info.value)
     assert info.value.__cause__ is None
+
+
+def test_snapshot_pins_the_search_path_before_reading_the_catalog() -> None:
+    seen: list[tuple[str, tuple[Any, ...]]] = []
+
+    class Recording:
+        def execute(self, query: str, params: tuple[Any, ...] = ()) -> Cursor:
+            seen.append((query, params))
+            if "count(*)" in query:
+                return Cursor([(1,)])
+            return Cursor([("a",)])
+
+    restore_check.snapshot_state(Recording(), "ota_x")
+    assert "set_config('search_path'" in seen[0][0]
+    assert seen[0][1] == ('"ota_x"',)
+    assert all("set_config" not in query for query, _ in seen[1:])

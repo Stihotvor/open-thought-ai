@@ -5,7 +5,10 @@ goes only in the api-key header. Every failure becomes a QdrantError with a
 fixed message, raised from None, so no URL, key or response body leaks.
 """
 
-from collections.abc import Iterator
+import os
+import re
+import secrets
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
@@ -14,6 +17,7 @@ import httpx
 from pydantic import SecretStr
 
 ERROR_MESSAGE = "Qdrant request failed"
+TEMP_PREFIX = ".tmp-"
 TIMEOUT = httpx.Timeout(600.0, connect=10.0)
 
 
@@ -61,13 +65,44 @@ def list_collections(client: httpx.Client, prefix: str) -> list[str]:
     return sorted(n for n in names if n.startswith(prefix))
 
 
+def _write_part(response: httpx.Response, part: Path) -> None:
+    descriptor = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "wb") as out:
+        for chunk in response.iter_bytes():
+            out.write(chunk)
+        out.flush()
+        os.fsync(out.fileno())
+
+
 def _download(client: httpx.Client, collection: str, snapshot: str, dest: Path) -> None:
+    """Stream to a hidden .part file, fsync, then rename. Any failure removes the partial."""
     url = f"/collections/{collection}/snapshots/{snapshot}"
-    with client.stream("GET", url) as response:
-        response.raise_for_status()
-        with dest.open("wb") as out:
-            for chunk in response.iter_bytes():
-                out.write(chunk)
+    part = dest.parent / f"{TEMP_PREFIX}{secrets.token_hex(8)}.part"
+    try:
+        with client.stream("GET", url) as response:
+            response.raise_for_status()
+            _write_part(response, part)
+        os.replace(part, dest)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
+
+
+def prune_archives(backup_dir: Path, collections: Iterable[str], keep: int) -> None:
+    """Keep the newest `keep` archives of each listed collection. Touch nothing else."""
+    if keep < 1:
+        raise ValueError("keep must be at least 1")
+    for collection in collections:
+        pattern = re.compile(rf"{re.escape(collection)}--[A-Za-z0-9._-]+\.snapshot")
+        try:
+            found = [
+                p for p in Path(backup_dir).iterdir() if pattern.fullmatch(p.name) and p.is_file()
+            ]
+        except FileNotFoundError:
+            return
+        found.sort(key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True)
+        for stale in found[keep:]:
+            stale.unlink(missing_ok=True)
 
 
 def _delete(client: httpx.Client, collection: str, snapshot: str) -> None:

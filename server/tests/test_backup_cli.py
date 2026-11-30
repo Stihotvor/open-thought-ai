@@ -1,5 +1,6 @@
 """ota-backup CLI (backup-restore T4): fakes for the dump and Qdrant functions."""
 
+import builtins  # noqa: F401
 import logging
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,7 @@ class Fakes:
         self.dir = tmp_path
         self.calls: list[str] = []
         self.qdrant_error = False
+        self.pruned: builtins.list[tuple[Path, builtins.list[str], int]] = []
         self.collections = ["ota_kitchen_mem_a", "ota_kitchen_mem_b"]
 
     def dump(self, url: Any, device_id: str, backup_dir: Path, kind: str, keep: int) -> Path:
@@ -41,7 +43,7 @@ class Fakes:
         self.calls.append("client")
         return object()
 
-    def list(self, client: object, prefix: str) -> list[str]:
+    def list(self, client: object, prefix: str) -> builtins.list[str]:
         self.calls.append("list")
         self.prefix = prefix
         if self.qdrant_error:
@@ -53,6 +55,10 @@ class Fakes:
         if self.qdrant_error:
             raise QdrantError
         return dest / f"{name}--s.snapshot"
+
+    def prune(self, backup_dir: Path, names: builtins.list[str], keep: int) -> None:
+        self.calls.append("prune")
+        self.pruned.append((backup_dir, [*names], keep))
 
 
 @pytest.fixture(autouse=True)
@@ -78,6 +84,7 @@ def run(fakes: Fakes, argv: list[str] | None = None) -> int:
         make_client_fn=fakes.client,
         list_fn=fakes.list,
         snapshot_fn=fakes.snapshot,
+        prune_fn=fakes.prune,
     )
 
 
@@ -141,3 +148,18 @@ def test_missing_database_url(fakes: Fakes, monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.delenv("OTA_DATABASE_URL")
     assert run(fakes) != 0
     assert fakes.calls == []
+
+
+def test_archives_pruned_after_snapshots_with_keep_nightly(
+    fakes: Fakes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OTA_KEEP_NIGHTLY", "4")
+    assert run(fakes) == 0
+    assert fakes.pruned == [(tmp_path, fakes.collections, 4)]
+    assert fakes.calls.index("prune") > fakes.calls.index("snapshot:ota_kitchen_mem_b")
+
+
+def test_failed_snapshot_does_not_prune(fakes: Fakes) -> None:
+    fakes.qdrant_error = True
+    assert run(fakes) != 0
+    assert fakes.pruned == []
