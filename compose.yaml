@@ -38,31 +38,6 @@ services:
     env_file: .env.migrate
     environment:
       OTA_DEVICE_ID: ${OTA_DEVICE_ID:?set OTA_DEVICE_ID in .env}
-      OTA_BACKUP_DIR: /backup
-    volumes:
-      - ${OTA_BACKUP_DIR:?set OTA_BACKUP_DIR in .env}:/backup
-    restart: "no"
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    cpus: 0.2
-    mem_limit: 128m
-    pids_limit: 64
-
-  # One-shot backup (pg_dump + Qdrant snapshot). Run from host cron:
-  #   docker compose run --rm backup
-  # Its only env file is .env.backup. The bind mount is the only writable path.
-  backup:
-    build: ./server
-    profiles: [ops]
-    command: ["ota-backup"]
-    env_file: .env.backup
-    environment:
-      OTA_BACKUP_DIR: /backup
-    volumes:
-      - ${OTA_BACKUP_DIR:?set OTA_BACKUP_DIR in .env}:/backup
-    tmpfs:
-      - /tmp:size=16m
     restart: "no"
     read_only: true
     cap_drop: [ALL]
@@ -80,17 +55,4 @@ services:
       POSTGRES_PASSWORD: test
     ports:
       - "127.0.0.1:${OTA_TEST_PG_PORT:-55432}:5432"
-    volumes:
-      - ./docker/postgres-test/init-scratch.sql:/docker-entrypoint-initdb.d/init-scratch.sql:ro
-    restart: "no"
-
-  # Throwaway Qdrant for the restore tests. Start with: --profile test.
-  # The API key is a test-only literal; the port is bound to localhost.
-  qdrant-test:
-    image: qdrant/qdrant:v1.15.0
-    profiles: [test]
-    environment:
-      QDRANT__SERVICE__API_KEY: test-qdrant-key
-    ports:
-      - "127.0.0.1:${OTA_TEST_QDRANT_PORT:-56333}:6333"
     restart: "no"

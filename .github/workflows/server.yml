@@ -33,27 +33,14 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-      qdrant:
-        image: qdrant/qdrant:v1.15.0
-        env:
-          QDRANT__SERVICE__API_KEY: test-qdrant-key
-        ports:
-          - 6333:6333
     env:
       OTA_TEST_DATABASE_URL: postgresql+psycopg://postgres:test@localhost:5432/postgres
-      OTA_SCRATCH_ADMIN_URL: postgresql+psycopg://postgres:test@localhost:5432/postgres
-      OTA_TEST_QDRANT_URL: http://localhost:6333
-      OTA_TEST_QDRANT_API_KEY: test-qdrant-key
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.12"
           enable-cache: true
-      - name: Create the scratch marker database
-        env:
-          PGPASSWORD: test
-        run: psql -h localhost -U postgres -c "CREATE DATABASE ota_scratch_allowed;"
       - name: Integration tests (real Postgres)
         run: cd server && uv run --locked pytest tests/integration --no-cov -p no:cacheprovider
       - name: Migrate CLI up, up, down, up

@@ -32,27 +32,3 @@ def test_invalid_device_id_is_rejected_for_roles(value: str) -> None:
         owner_role(value)
     with pytest.raises(ValueError):
         app_role(value)
-
-
-def test_collection_prefix() -> None:
-    from ota_server.db.names import collection_prefix
-
-    assert collection_prefix("kitchen") == "ota_kitchen_mem_"
-
-
-@pytest.mark.parametrize("value", ["", "a" * 41, "Abc"])
-def test_collection_prefix_rejects_invalid_device_id(value: str) -> None:
-    from ota_server.db.names import collection_prefix
-
-    with pytest.raises(ValueError):
-        collection_prefix(value)
-
-
-def test_scratch_names_have_prefix_and_differ() -> None:
-    from ota_server.db.names import scratch_collection_name, scratch_database_name
-
-    for fn in (scratch_database_name, scratch_collection_name):
-        first, second = fn(), fn()
-        assert first.startswith("ota_scratch_")
-        assert second.startswith("ota_scratch_")
-        assert first != second

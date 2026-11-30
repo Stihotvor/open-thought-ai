@@ -1,83 +1,79 @@
 # Backup and restore
 
-Use this guide to run the nightly backup and to test the restore each month.
+The application has no built-in backup. Use the standard Postgres and Qdrant tools. This guide gives the commands.
 
-## What the backup holds
-The backup has two parts.
-- A `pg_dump` file of the schema `ota_<id>`. The `<id>` is your `OTA_DEVICE_ID`.
-- A Qdrant snapshot of each collection with the prefix `ota_<id>_mem_`. Without `OTA_QDRANT_URL`, the backup skips Qdrant.
+## What to back up
+- The Postgres schema `ota_<id>`. The `<id>` is your `OTA_DEVICE_ID`.
+- Each Qdrant collection with the prefix `ota_<id>_mem_`.
 
-The dump holds all conversation text. Treat each backup file as private data. The backup has no encryption.
+The dump holds all conversation text. Treat each backup file as private data. Make the backup directory mode 700 and the files mode 600. Copy the files off the host. The commands below do no encryption.
 
 Targets: RPO 24 h and RTO 1 h.
 
-## Set up
-1. Make a backup directory on the host. Set the owner to uid 10001 and the mode to 700. Files in it get mode 600.
-2. Set `OTA_BACKUP_DIR` to that path in `.env`. Compose mounts it as `/backup`.
-3. Copy `.env.backup.example` to `.env.backup`. Set the mode to 600. Git ignores `.env.backup`.
-4. Set the variables in `.env.backup`.
+Official references:
+- Postgres: [pg_dump](https://www.postgresql.org/docs/current/app-pgdump.html), [pg_restore](https://www.postgresql.org/docs/current/app-pgrestore.html).
+- Qdrant: [snapshots](https://qdrant.tech/documentation/concepts/snapshots/).
 
-| Variable | Use |
-|---|---|
-| `OTA_DATABASE_URL` | App URL (role `ota_<id>_app`). Connect directly to Postgres. |
-| `OTA_DEVICE_ID` | Your device id. |
-| `OTA_QDRANT_URL` | Qdrant URL. Optional. |
-| `OTA_QDRANT_API_KEY` | Qdrant API key. |
+## Before you start
+- Install `pg_dump` and `pg_restore` on a host that can reach Postgres. The server image does not carry them.
+- The major version of `pg_dump` must be at least the server major version. Check both with `pg_dump --version` and `SHOW server_version;`.
+- Give the password with `~/.pgpass` or with `PGPASSWORD`. Do not put it in the command line, because `ps` shows it.
 
-Only the `backup` container reads `.env.backup`. It never reads `.env` or `.env.migrate`. The nightly run uses the app URL. It never uses the admin URL.
+## Postgres dump
+Run this command each night with host cron or a systemd timer. Use the app role (`ota_<id>_app`). It needs read access only.
 
-## Run the backup
-Run this command by hand to test.
-
-```
-docker compose run --rm backup
+```bash
+umask 077
+pg_dump -h HOST -U ota_<id>_app -d DB -n ota_<id> -Fc --no-owner --no-acl \
+  -f /backup/ota_<id>_$(date -u +%Y%m%dT%H%M%SZ).dump
 ```
 
-Add the same command to host cron or to a systemd timer. Compose has no scheduler. Run it once each night.
+Delete old files with your own rule, for example `find /backup -name 'ota_<id>_*.dump' -mtime +7 -delete`.
 
-The script keeps the newest 7 nightly files and the newest 3 pre-migration files. It deletes only files with its own name pattern in its own directory. Qdrant archives are pruned the same way, with the same keep count per collection, and only after a successful snapshot. A failed run never deletes older backups.
+Run the same command before each `ota-migrate` run. Do it for upgrade and for downgrade. If the dump fails, do not migrate.
 
-If Qdrant fails, the script keeps the finished Postgres dump and exits with a non-zero code.
+## Qdrant snapshot
+Replace `QDRANT` with the Qdrant URL. Add `-H "api-key: $QDRANT_API_KEY"` when the server uses a key.
 
-## Pre-migration dump
-When `OTA_BACKUP_DIR` is set and the schema has tables, `migrate` writes a dump before each migration. This holds for upgrade and for downgrade. It uses the owner URL. If the dump fails, the migration stops.
-
-A long dump counts against the 5 min lock poll of other `migrate` runs. A second `migrate` can time out while the first dump runs.
-
-## Check the versions
-The image carries `pg_dump 17`. The backup stops when the `pg_dump` major version is lower than the server major version. Before the first run, check the version of the home stack Postgres and the home stack Qdrant. Postgres must be 17 or lower. Qdrant must have a REST API 1.x.
+```bash
+# list the collections and pick the ones with the prefix ota_<id>_mem_
+curl -s "$QDRANT/collections"
+# create a snapshot (the answer holds the snapshot name)
+curl -s -X POST "$QDRANT/collections/NAME/snapshots?wait=true"
+# download it, then delete the copy on the server
+curl -s -o NAME.snapshot "$QDRANT/collections/NAME/snapshots/SNAPSHOT"
+curl -s -X DELETE "$QDRANT/collections/NAME/snapshots/SNAPSHOT"
+```
 
 ## Monthly restore test
-Run this test once each month. It proves that you can restore.
+Run this test once each month on a throw-away Postgres server and a throw-away Qdrant server. Never run it on real data.
 
-You need a throw-away Postgres server. It must hold an empty database named `ota_scratch_allowed`. The test refuses to run on a server without it. Do not add this database to your production server.
-
-1. Run `docker compose run --rm backup` to make a fresh backup.
-2. Set `OTA_SCRATCH_ADMIN_URL` to the throw-away server. The role needs `CREATEDB`.
-3. For Qdrant, set `OTA_TEST_QDRANT_URL` to a throw-away Qdrant server. The test never uses `OTA_QDRANT_URL`.
-4. Run `ota-restore-check`.
-5. Read the result. The test restores into a new database named `ota_scratch_<random>` and a new collection with the same prefix. It compares row counts, constraints, indexes, `alembic_version` and the turn id sequence. It inserts one turn row and checks that the id continues. It drops only what it created.
-6. Time the run. Write the time down. Compare it with the RTO of 1 h.
-
-Notes on the test:
-- `ota-restore-check` compares the restored copy with the live source. Run it right after a backup on a quiet system, or the counts differ. Version 1 has no manifest.
-- Restore only dumps that you made yourself. The restore runs the dump as SQL on the scratch server.
-- `pg_dump` errors in the logs can name the host and the user. Treat shipped logs as sensitive.
+1. Make a fresh dump and a fresh snapshot.
+2. Create an empty scratch database, for example `createdb ota_scratch_test`.
+3. Run `ota-db-setup` on it. See `docs/guides/db-setup.md`.
+4. Restore the dump with the pipeline in "Restore for real" below.
+5. Compare the row count of each table with the source: `conversation`, `turn`, `settings`, `mcp_server`, `tool`. Compare `alembic_version` too.
+6. Restore the Qdrant snapshot into a scratch collection (see below). Compare the point count.
+7. Time the run. Compare it with the RTO of 1 h.
+8. Drop the scratch database and the scratch collection.
 
 If the test fails, stop. Find the cause before the next migration.
 
-## Off-site copy
-The backup stays on the same host as the data. Copy the backup directory off the host. Use a tool that keeps the modes 700 and 600. The backup has no off-site copy and no encryption yet. This is open work.
-
 ## Restore for real
 1. Create a new database. Run `ota-db-setup` on it.
-2. Restore as the admin role with `SET ROLE` to the owner. The owner has no `CREATE` on the database and `ota-db-setup` already made the schema, so the pipeline drops the `CREATE SCHEMA` line. Never use `--clean` or `--create`. `pg_dump` 17 adds a setting that servers older than 17 do not know, so the pipeline removes that line too. Replace `<id>` with the device id.
-   ```sh
+2. Restore as the admin role with `SET ROLE` to the owner. The owner has no `CREATE` on the database and `ota-db-setup` already made the schema, so the pipeline drops the `CREATE SCHEMA` line. Never use `--clean` or `--create`. Replace `<id>` with the device id.
+   ```bash
    pg_restore --no-owner --no-acl -f - FILE \
      | grep -v -e '^SET transaction_timeout = 0;$' -e '^CREATE SCHEMA ota_<id>;$' \
      | { echo 'SET ROLE ota_<id>_owner;'; cat; } \
      | psql -X -v ON_ERROR_STOP=1 --single-transaction -d DB
    ```
-   The tables then belong to the owner, and the default privileges give the app role DML.
+   The `SET transaction_timeout` filter is needed only when `pg_dump` is version 17 or newer and the server is older than 17. The tables then belong to the owner, and the default privileges give the app role DML.
 3. Check that the server runs with the app role.
-4. Restore the Qdrant snapshot with `POST /collections/<name>/snapshots/upload?priority=snapshot`.
+4. Restore the Qdrant snapshot into an empty collection:
+   ```bash
+   curl -s -X POST "$QDRANT/collections/NAME/snapshots/upload?priority=snapshot" \
+     -F snapshot=@NAME.snapshot
+   ```
+
+Restore only dumps that you made yourself. The restore runs the dump as SQL.

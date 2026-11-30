@@ -1,7 +1,6 @@
 """migrate(): call order, lock polling, failure paths. A fake connection records the calls."""
 
 import logging
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -9,7 +8,6 @@ from alembic.config import Config
 from sqlalchemy import Connection
 from sqlalchemy.exc import OperationalError
 
-from ota_server.db.backup import BackupError
 from ota_server.db.lock import LOCK_APP_KEY
 from ota_server.db.migrate import MigrationError, migrate
 from ota_server.db.settings import DbSettings
@@ -228,91 +226,3 @@ def test_lock_helpers_live_only_in_lock_module() -> None:
     source = Path(migrate_module.__file__).read_text()
     for name in ("def acquire_lock", "def release_lock", "LOCK_APP_KEY ="):
         assert name not in source
-
-
-class DumpSpy:
-    def __init__(self, conn: FakeConnection, fail: bool = False) -> None:
-        self.conn = conn
-        self.fail = fail
-        self.args: list[tuple[str, str, Path]] = []
-
-    def has_tables(self, _connection: Connection, _schema: str) -> bool:
-        self.conn.calls.append("has_tables")
-        return True
-
-    def dump(self, url: Any, device_id: str, backup_dir: Path) -> None:
-        self.conn.calls.append("dump")
-        self.args.append((url.get_secret_value(), device_id, backup_dir))
-        # the last call before the dump must be a commit: no open transaction
-        assert self.conn.calls[-3:] == ["has_tables", "COMMIT", "dump"]
-        if self.fail:
-            raise BackupError("pg_dump failed")
-
-
-def _with_backup(tmp_path: Path) -> DbSettings:
-    return DbSettings(device_id="dev", database_url=URL, backup_dir=tmp_path)  # type: ignore[arg-type]
-
-
-def _run_dump(settings: DbSettings, spy: DumpSpy, conn: FakeConnection, **kw: Any) -> None:
-    Harness(conn).run(settings, dump_fn=spy.dump, has_tables_fn=spy.has_tables, **kw)
-
-
-def test_dump_runs_between_ensure_schema_and_run(tmp_path: Path) -> None:
-    conn = FakeConnection(schema_exists=True)
-    spy = DumpSpy(conn)
-    _run_dump(_with_backup(tmp_path), spy, conn)
-    calls = conn.calls
-    assert calls.index("to_regnamespace") < calls.index("has_tables") < calls.index("dump")
-    assert calls.index("dump") < calls.index("upgrade")
-    assert calls.count("dump") == 1
-    assert spy.args == [(URL, "dev", tmp_path)]
-
-
-def test_dump_runs_for_downgrade(tmp_path: Path) -> None:
-    conn = FakeConnection(schema_exists=True)
-    spy = DumpSpy(conn)
-    _run_dump(_with_backup(tmp_path), spy, conn, downgrade=True, allow_downgrade=True)
-    assert conn.calls.index("dump") < conn.calls.index("downgrade")
-    assert conn.calls.count("dump") == 1
-
-
-def test_no_dump_without_backup_dir(settings: DbSettings) -> None:
-    conn = FakeConnection()
-    spy = DumpSpy(conn)
-    _run_dump(settings, spy, conn)
-    assert "dump" not in conn.calls
-    assert "has_tables" not in conn.calls
-
-
-def test_no_dump_when_schema_has_no_tables(tmp_path: Path) -> None:
-    conn = FakeConnection()
-    spy = DumpSpy(conn)
-    spy.has_tables = lambda _c, _s: False  # type: ignore[assignment,method-assign]
-    _run_dump(_with_backup(tmp_path), spy, conn)
-    assert "dump" not in conn.calls
-    assert "upgrade" in conn.calls
-
-
-def test_failed_dump_stops_the_run_and_releases(tmp_path: Path) -> None:
-    conn = FakeConnection(schema_exists=True)
-    spy = DumpSpy(conn, fail=True)
-    with pytest.raises(MigrationError, match="pre-migration backup failed") as info:
-        _run_dump(_with_backup(tmp_path), spy, conn)
-    assert "upgrade" not in conn.calls
-    assert "pg_advisory_unlock" in conn.calls
-    assert "s3cretpw" not in str(info.value)
-    assert info.value.__cause__ is None
-
-
-def test_failed_dump_message_carries_the_fixed_reason(tmp_path: Path) -> None:
-    from ota_server.db.backup import MSG_LOCKED
-
-    conn = FakeConnection(schema_exists=True)
-    spy = DumpSpy(conn)
-
-    def locked(*_a: Any) -> None:
-        raise BackupError(MSG_LOCKED)
-
-    with pytest.raises(MigrationError) as info:
-        Harness(conn).run(_with_backup(tmp_path), dump_fn=locked, has_tables_fn=spy.has_tables)
-    assert str(info.value) == f"pre-migration backup failed: {MSG_LOCKED}"

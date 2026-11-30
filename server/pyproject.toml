@@ -19,8 +19,6 @@ dependencies = [
 [project.scripts]
 ota-migrate = "ota_server.db.cli:main"
 ota-db-setup = "ota_server.db.setup_cli:main"
-ota-backup = "ota_server.db.backup_cli:main"
-ota-restore-check = "ota_server.db.restore_cli:main"
 
 [dependency-groups]
 dev = [
