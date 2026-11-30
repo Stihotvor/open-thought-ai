@@ -89,7 +89,12 @@ erDiagram
 
 ## Retention and deletion
 - Daily job deletes **whole conversations** where `coalesce(ended_at, started_at) < now() - retention_days`, in batches of 500. Turns go by cascade.
-- Same job deletes Qdrant points with `created_at < now() - memory_retention_days` (payload index on `created_at`).
+- Job rules:
+  - The cutoff is `now() - retention_days` and is read once per run. The test is strict `<`: a row exactly at the cutoff stays.
+  - A conversation with `ended_at` null uses `started_at` for its age.
+  - Each batch is one transaction of at most 500 rows. It starts with a transaction-level advisory lock (`pg_try_advisory_xact_lock`). A busy lock ends the run with `busy`.
+  - The batch picks rows with `FOR UPDATE SKIP LOCKED`. A row locked by another transaction stays for the next run.
+- Qdrant purge (points with `created_at < now() - memory_retention_days`, payload index on `created_at`): **deferred**. The job does not touch Qdrant yet.
 - `source_turn_id` in Qdrant payload is display-only; it may point to a deleted turn.
 - UI action "Forget everything": truncates history tables and deletes the collection, after the admin password.
 - Tools not seen for 30 days are shown as stale; the admin deletes them.
