@@ -5,12 +5,17 @@ import uuid
 from collections.abc import Callable, Iterator
 
 import pytest
+from pg_support import AppInstance
+from pydantic import SecretStr
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.pool import NullPool
 
+from ota_server.db.migrate import migrate
 from ota_server.db.names import quoted_schema_name
 from ota_server.db.settings import DbSettings
+from ota_server.db.setup import setup_instance
+from ota_server.db.setup_settings import SetupSettings
 
 TEST_URL_VAR = "OTA_TEST_DATABASE_URL"
 
@@ -122,3 +127,34 @@ def devices(admin_engine: Engine, device_id: str, setup_admin_url: str) -> Itera
             conn.execute(text(f"DROP SCHEMA IF EXISTS {schema} CASCADE"))
         for kind in ("owner", "app"):
             _drop_role_cascade(admin_engine, f"ota_{ident}_{kind}")
+
+
+def _drop_roles(engine: Engine, device_id: str) -> None:
+    with engine.connect() as conn:
+        for kind in ("app", "owner"):
+            role = f"ota_{device_id}_{kind}"
+            if conn.execute(text("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": role}).first():
+                conn.execute(text(f'DROP OWNED BY "{role}" CASCADE'))
+                conn.execute(text(f'DROP ROLE "{role}"'))
+
+
+@pytest.fixture
+def app_instance(
+    admin_url: str, admin_engine: Engine, device_id: str, role_url: Callable[[str, str], str]
+) -> Iterator[AppInstance]:
+    owner_pw, app_pw = uuid.uuid4().hex, uuid.uuid4().hex
+    cfg = SetupSettings(
+        device_id=device_id,
+        admin_database_url=SecretStr(admin_url),
+        owner_db_password=SecretStr(owner_pw),
+        app_db_password=SecretStr(app_pw),
+    )
+    try:
+        setup_instance(cfg)
+        owner_url = role_url(f"ota_{device_id}_owner", owner_pw)
+        migrate(DbSettings(device_id=device_id, database_url=owner_url))  # type: ignore[arg-type]
+        app_url = role_url(f"ota_{device_id}_app", app_pw)
+        app = DbSettings(device_id=device_id, database_url=app_url)  # type: ignore[arg-type]
+        yield AppInstance(app, quoted_schema_name(device_id).as_string())
+    finally:
+        _drop_roles(admin_engine, device_id)
