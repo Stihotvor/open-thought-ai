@@ -42,12 +42,14 @@ DROP INDEX ota_<id>.ix_conversation_last_activity_id;
 The history list sorts by last activity. An active conversation moves up the list when it ends. Paging can then skip it or show it twice. Reload the list from the first page to get a clean view.
 
 ## Compose smoke check
-Do this check by hand.
+This check is manual. Run it after you change the compose file or the guard.
 1. Start the stack with `docker compose up`.
-2. Request a page from the host. Expect 200.
+2. Request a page from the host with `curl http://127.0.0.1:<port>/`. Expect 200.
 3. Request a page from a LAN client. Expect 404.
 
-This check is manual. We have not yet run it on the real stack.
+We ran this check on 2026-12-01 (see `docs/design/web-pages/qa/results.md`, QA-074). Without the gateway in the list, the host got 404. With the gateway in the list, the host got 200 and its own LAN address got 404.
+
+Warning: do not trust other containers on the same Docker host. Docker masquerades their requests to the gateway address. They get 200 when the gateway is in the list.
 
 ## Do not put the pages behind a proxy
 The guard trusts only the address of the TCP peer. A reverse proxy or a tunnel on the same host makes every remote client look like 127.0.0.1. Do not run the pages behind one until the admin login (#36) exists.

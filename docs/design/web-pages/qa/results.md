@@ -2,7 +2,7 @@
 
 Basis: unit run of `server/tests/test_web_*.py` (66 passed) plus the new `server/tests/test_web_qa_gaps.py` (19 passed), run with `.venv/bin/pytest`. Coverage of `ota_server.web` is 97% (before the gap file). The integration files `server/tests/integration/test_web_pg.py` and `test_migration_0002.py` ran in the test-engineer shell with 14 skipped because `OTA_TEST_DATABASE_URL` was not set (the hook blocks `source pg.env`). That also shows QA-065. The main session then ran the full suite with the Postgres env (1286 passed, 1 skipped, throw-away postgres:16 container): the integration-based cases moved to pass. Remaining partial: QA-030, 034, 044, 047, 056 (fakes only, no real second session or DB connection count). `mypy` and `ruff` were not run (hook blocked them).
 
-Counts (75 cases): pass 69, partial 5, fail 0, not-automated 1.
+Counts (75 cases): pass 69, partial 6, fail 0, not-automated 0.
 
 ## Table
 | Case | Status | Test |
@@ -80,7 +80,7 @@ Counts (75 cases): pass 69, partial 5, fail 0, not-automated 1.
 | QA-071 | pass | test_web_live_pages::test_tools_list_without_calls (tool calls 0; no MCP client is created by the pages) |
 | QA-072 | pass | test_web_live_pages::test_status_content (2 configured, 1 live, 5 tools, version) |
 | QA-073 | pass | pytest --cov=ota_server.web: 97% |
-| QA-074 | not-automated | Docker bridge and userland proxy need a running stack and two real source addresses. Manual |
+| QA-074 | partial | Manual run 2026-12-01, see section "QA-074 manual run". Host gets 200 and a host LAN-address request gets 404. A second LAN machine was not available |
 | QA-075 | pass | test_web_ui_guide::test_guide_has_text (all four terms present) |
 
 ## Fail
@@ -88,3 +88,17 @@ None.
 
 ## Next step
 Run `tests/integration/test_web_pg.py` and `tests/integration/test_migration_0002.py` with the Postgres env in the main session. QA-030, 042, 043, 054, 057 to 063 move to pass if they are green.
+
+## QA-074 manual run
+Date: 2026-12-01. Stack: `docker compose -p open-thought-ai-smoke` with an override file and a throw-away env file (device id `smoke`, no real secret, no database, port 18074). The pages need no database for this check. The stack was removed with `down -v --rmi local`.
+
+| Step | Source address seen by the server | Result |
+|---|---|---|
+| Default allowlist, `curl 127.0.0.1:18074/` from the host | bridge gateway 172.24.0.1 | 404 on all five pages. `/healthz` 200. This confirms the guide: the host does not arrive as 127.0.0.1 |
+| Allowlist plus gateway, `curl 127.0.0.1:18074` from the host | 172.24.0.1 | 200 on `/`, `/settings`, `/mcp`, `/tools`, `/history` |
+| Allowlist plus gateway, `curl 192.168.0.142:18074` from the host (own LAN address) | 192.168.0.142 | 404 |
+| Allowlist plus gateway, a container on the default bridge calls `192.168.0.142:18074` | probably the gateway (masquerade) | 200 |
+
+Result: partial. Host 200 and non-gateway source 404 hold. The test did not use a second physical LAN machine. A real LAN client keeps its own source address, as the own-LAN-address request shows, so it gets 404.
+
+Finding (documentation, no code defect): with the gateway in the list, any other container on the same Docker host also gets 200. Docker masquerades its traffic to the gateway address. The guide now says so. Same rule as before: the pages are for the host owner only until #36.
