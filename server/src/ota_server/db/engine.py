@@ -12,15 +12,16 @@ PACKAGE_DIR = Path(__file__).resolve().parent
 CONNECT_TIMEOUT_SECONDS = 5
 
 
+def build_engine(url: str, connect_timeout: int = CONNECT_TIMEOUT_SECONDS) -> Engine:
+    """An engine with NullPool: it holds no connection, so one engine can live for the process."""
+    return create_engine(url, poolclass=NullPool, connect_args={"connect_timeout": connect_timeout})
+
+
 def make_engine(settings: DbSettings) -> Engine:
     """Build an engine with NullPool. Raises ValueError when no database URL is set."""
     if settings.database_url is None:
         raise ValueError("OTA_DATABASE_URL is not set")
-    return create_engine(
-        settings.database_url.get_secret_value(),
-        poolclass=NullPool,
-        connect_args={"connect_timeout": CONNECT_TIMEOUT_SECONDS},
-    )
+    return build_engine(settings.database_url.get_secret_value())
 
 
 def connect(settings: DbSettings) -> Connection:

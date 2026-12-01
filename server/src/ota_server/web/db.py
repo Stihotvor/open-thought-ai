@@ -8,18 +8,20 @@ import logging
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from functools import lru_cache
 
 from fastapi import HTTPException
-from sqlalchemy import Connection, text
+from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import OperationalError
 
-from ota_server.db.engine import connect as _connect
+from ota_server.db.engine import build_engine
 from ota_server.db.settings import DbSettings
 
 log = logging.getLogger(__name__)
 
 MAX_CONNECTIONS = 3
-ACQUIRE_TIMEOUT_S = 2.0
+ACQUIRE_TIMEOUT_S = 0.0  # fail fast: a busy slot gives 503 at once, no thread waits in a queue
+WEB_CONNECT_TIMEOUT_S = 2  # the server is local: a slow connect is a fault, not a wait
 STATEMENT_TIMEOUT = "3s"
 LOCK_TIMEOUT = "1s"
 SEMAPHORE = threading.BoundedSemaphore(MAX_CONNECTIONS)
@@ -30,6 +32,18 @@ SETUP_SQL = (
 )
 
 Connect = Callable[[DbSettings], Connection]
+
+
+@lru_cache(maxsize=2)
+def _engine(url: str) -> Engine:
+    """One engine per URL for the process. NullPool: it keeps no connection (dba rule 4)."""
+    return build_engine(url, WEB_CONNECT_TIMEOUT_S)
+
+
+def _connect(settings: DbSettings) -> Connection:
+    if settings.database_url is None:
+        raise ValueError("OTA_DATABASE_URL is not set")
+    return _engine(settings.database_url.get_secret_value()).connect()
 
 
 def unavailable() -> HTTPException:
