@@ -410,13 +410,13 @@ Kind is the test level: unit, http, integration (throw-away Postgres), manual. T
 - When the sixth attempt arrives with X-Forwarded-For "203.0.113.9"
 - Then the response is 429, and the audit client_ip is 127.0.0.1
 
-### QA-151 CSP form-action only on login and re-auth
+### QA-151 CSP form-action is 'self' on all web paths
 - Covers: C12
 - Type: security
 - Kind: http
 - Given a logged-in session
 - When the client requests /login, /reauth, the status page and the settings page
-- Then the CSP has form-action 'self' on the first two and form-action 'none' on the other two, and no page has an inline script or style
+- Then the CSP has form-action 'self' on all four, and no page has an inline script or style
 
 ### QA-152 Restart ends sessions and lockouts
 - Covers: E5

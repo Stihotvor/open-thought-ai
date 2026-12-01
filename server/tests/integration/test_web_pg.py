@@ -37,6 +37,9 @@ from ota_server.db.setup import setup_instance
 from ota_server.db.setup_settings import SetupSettings
 from ota_server.main import create_app
 from ota_server.web import queries, views
+from ota_server.web.auth_deps import require_session
+from ota_server.web.auth_password import hash_password
+from ota_server.web.auth_sessions import Session
 from ota_server.web.db import db_conn
 
 CONVERSATIONS = 10_000
@@ -174,11 +177,14 @@ def _use_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, url: str) -> None:
     monkeypatch.setenv("OTA_DEVICE_ID", "test")
     monkeypatch.setenv("OTA_DEVICE_TOKEN_SHA256", DIGEST)
     monkeypatch.setenv("OTA_WEB_ENABLED", "true")
+    monkeypatch.setenv("OTA_ADMIN_PASSWORD_HASH", hash_password("Tr0ub4dor-test-9"))
     monkeypatch.setenv("OTA_DATABASE_URL", url)
 
 
 def _client() -> TestClient:
     app = create_app(Settings())  # type: ignore[call-arg]  # values come from the environment
+    session = Session("test-sid", "test-csrf", 0.0, 0.0, 0.0)
+    app.dependency_overrides[require_session] = lambda: session  # not about login
     return TestClient(WithPeer(app, "127.0.0.1"), raise_server_exceptions=False)
 
 

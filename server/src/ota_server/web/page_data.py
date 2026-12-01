@@ -37,8 +37,10 @@ def render(
     request: Request, template: str, title: str, status: int = 200, **context: Any
 ) -> Response:
     templates = request.app.state.web_templates
+    session = getattr(request.state, "session", None)  # set by require_session
+    base = {"title": title, "csrf_token": session.csrf if session else ""}
     response: Response = templates.TemplateResponse(
-        request, template, {"title": title, **context}, status_code=status
+        request, template, {**base, **context}, status_code=status
     )
     return response
 

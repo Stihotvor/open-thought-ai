@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from jinja2 import UndefinedError
 from pydantic import SecretStr
+from web_auth_support import HASH, bypass_session
 
 from ota_server.config import Settings, get_settings
 from ota_server.db.settings import DbSettings
@@ -27,7 +28,7 @@ FIVE = ("/", "/mcp", "/tools", "/settings", "/history")
 SIX = (*FIVE, f"/history/{CONV}")
 HEADERS = {
     "content-security-policy": (
-        "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'none'; "
+        "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; "
         "frame-ancestors 'none'; base-uri 'none'"
     ),
     "x-content-type-options": "nosniff",
@@ -54,6 +55,7 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
     monkeypatch.setenv("OTA_DEVICE_ID", "test")
     monkeypatch.setenv("OTA_DEVICE_TOKEN_SHA256", DIGEST)
     monkeypatch.setenv("OTA_WEB_ENABLED", "true")
+    monkeypatch.setenv("OTA_ADMIN_PASSWORD_HASH", HASH)
     monkeypatch.delenv("OTA_DATABASE_URL", raising=False)
     monkeypatch.delenv("OTA_MCP_SERVERS_FILE", raising=False)
     get_settings.cache_clear()
@@ -63,6 +65,7 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
 
 def app_and_client(peer: str = "127.0.0.1") -> tuple[FastAPI, TestClient]:
     app: FastAPI = create_app(Settings())  # type: ignore[call-arg]
+    bypass_session(app)
     app.state.mcp_sources = []
     return app, TestClient(app, client=(peer, 5000), raise_server_exceptions=False)
 

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+<p>Enter the admin password again to continue.</p>
+{% if message %}<p role="alert">{{ message }}</p>{% endif %}
+<form method="post" action="/reauth">
+<input type="hidden" name="csrf" value="{{ csrf_token }}">
+<input type="hidden" name="next" value="{{ next_path }}">
+<label>Password <input type="password" name="password" autocomplete="current-password" autofocus></label>
+<button type="submit">Confirm</button>
+</form>
+{% endblock %}

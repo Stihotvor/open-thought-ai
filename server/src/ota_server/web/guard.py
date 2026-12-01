@@ -1,18 +1,34 @@
 """The one access check of the web pages (decision rule 4)."""
 
 from ipaddress import ip_address
+from typing import Any
 
 from fastapi import HTTPException, Request
+from starlette.staticfiles import StaticFiles
+from starlette.types import Scope
+
+
+def peer_allowed(client: Any, allowed: Any) -> bool:
+    """True when the TCP peer is in the allowlist. Never reads X-Forwarded-For."""
+    if client is None:
+        return False
+    try:
+        return ip_address(client[0] if isinstance(client, tuple) else client.host) in allowed
+    except ValueError:
+        return False
 
 
 def admin_guard(request: Request) -> None:
-    """404 unless the TCP peer is in the allowlist. Never reads X-Forwarded-For."""
-    client = request.client
-    if client is None:
+    """404 unless the TCP peer is in the allowlist."""
+    if not peer_allowed(request.client, request.app.state.web_allowed_clients):
         raise HTTPException(status_code=404)
-    try:
-        peer = ip_address(client.host)
-    except ValueError:
-        raise HTTPException(status_code=404) from None
-    if peer not in request.app.state.web_allowed_clients:
-        raise HTTPException(status_code=404)
+
+
+class GuardedStaticFiles(StaticFiles):
+    """Static files for allowlisted peers only; no session needed (decision rule 5)."""
+
+    async def get_response(self, path: str, scope: Scope) -> Any:
+        allowed = scope["app"].state.web_allowed_clients
+        if not peer_allowed(scope.get("client"), allowed):
+            raise HTTPException(status_code=404)
+        return await super().get_response(path, scope)

@@ -1,0 +1,119 @@
+"""Dependencies of the admin login: session, CSRF, Origin, recent auth (rules 5, 7, 10)."""
+
+import hmac
+from urllib.parse import quote, urlsplit
+
+from fastapi import Depends, HTTPException, Request
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import Response
+
+from .auth_sessions import Session
+from .auth_state import AuthState
+
+SESSION_COOKIE = "ota_session"
+LOGIN_URL = "/login"
+REAUTH_WINDOW_S = 300.0
+# `next` can only be one of these exact paths. Anything else becomes "/".
+NEXT_PATHS: tuple[str, ...] = ("/", "/mcp", "/tools", "/settings", "/history")
+
+
+def auth_state(request: Request) -> AuthState:
+    state: AuthState = request.app.state.auth
+    return state
+
+
+def client_ip(request: Request) -> str:
+    """The TCP peer. X-Forwarded-For is never read."""
+    return request.client.host if request.client else "unknown"
+
+
+def put_cookie(response: Response, state: AuthState, name: str, value: str, path: str) -> None:
+    response.set_cookie(
+        name, value, path=path, httponly=True, samesite="strict", secure=state.cookie_secure
+    )
+
+
+def drop_cookie(response: Response, state: AuthState, name: str, path: str) -> None:
+    response.delete_cookie(
+        name, path=path, httponly=True, samesite="strict", secure=state.cookie_secure
+    )
+
+
+def clear_session_header(state: AuthState) -> str:
+    response = Response()
+    drop_cookie(response, state, SESSION_COOKIE, "/")
+    return response.headers["set-cookie"]
+
+
+def redirect_error(location: str, cookie: str | None = None) -> HTTPException:
+    headers = {"Location": location}
+    if cookie is not None:
+        headers["Set-Cookie"] = cookie
+    return HTTPException(status_code=303, detail="See other", headers=headers)
+
+
+def require_session(request: Request) -> Session:
+    """The live session, or 303 to /login with the stale cookie cleared."""
+    state = auth_state(request)
+    sid = request.cookies.get(SESSION_COOKIE)
+    session = state.sessions.get(sid) if sid else None
+    if session is None:
+        raise redirect_error(LOGIN_URL, clear_session_header(state))
+    request.state.session = session
+    return session
+
+
+def safe_next(value: str | None) -> str:
+    return value if value in NEXT_PATHS and value is not None else "/"
+
+
+def require_recent_auth(request: Request, session: Session = Depends(require_session)) -> Session:
+    """For dangerous actions: a password check in the last 5 minutes, else 303 to /reauth."""
+    state = auth_state(request)
+    if state.clock() - session.reauth_at >= REAUTH_WINDOW_S:
+        target = quote(safe_next(request.url.path), safe="")
+        raise redirect_error(f"/reauth?next={target}")
+    return session
+
+
+def _netloc(url: str | None) -> str | None:
+    if not url:
+        return None
+    return urlsplit(url).netloc.lower() or None
+
+
+def origin_allowed(host: str | None, origin: str | None, referer: str | None) -> bool:
+    """Origin, else the Referer host, must equal Host. Both absent: refuse."""
+    if host is None:
+        return False
+    source = origin if origin is not None else referer
+    return _netloc(source) == host.lower()
+
+
+def origin_ok(request: Request) -> bool:
+    headers = request.headers
+    return origin_allowed(headers.get("host"), headers.get("origin"), headers.get("referer"))
+
+
+async def record(state: AuthState, event: str, ip: str, **detail: str | int) -> None:
+    """Audit off the event loop: the writer does blocking database work."""
+    await run_in_threadpool(state.audit.record, event, ip, detail)
+
+
+def csrf_matches(sent: object, expected: str) -> bool:
+    if not isinstance(sent, str) or not expected:
+        return False
+    return hmac.compare_digest(sent.encode(), expected.encode())
+
+
+async def reject(state: AuthState, ip: str) -> HTTPException:
+    await record(state, "csrf_rejected", ip)
+    return HTTPException(status_code=403, detail="Forbidden")
+
+
+async def require_csrf(request: Request, session: Session = Depends(require_session)) -> None:
+    """Session routes: the per-session token in the form and a matching Origin."""
+    form = await request.form()
+    if origin_ok(request) and csrf_matches(form.get("csrf"), session.csrf):
+        return
+    raise await reject(auth_state(request), client_ip(request))

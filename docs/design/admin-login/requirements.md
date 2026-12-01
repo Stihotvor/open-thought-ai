@@ -21,7 +21,7 @@ Each answer marked `Self-answer` comes from the docs with the safest default. Th
 - C9. Session lifetime. Self-answer: idle timeout 30 minutes, absolute 8 hours.
 - C10. Web stays off by default. With the web on and no `OTA_ADMIN_PASSWORD_HASH`, the server refuses to start (fail closed), not "open".
 - C11. `/healthz` and the device WebSocket do not change. One uvicorn worker (already required).
-- C12. CSP keeps `form-action 'self'` only on the login and re-auth pages. Other pages keep `'none'`. No inline script or style.
+- C12. CSP uses `form-action 'self'` on all web paths (the logout button is a form on every page). No inline script or style.
 - C13. Tests: 90% coverage, unit tests with fakes, Postgres integration only on a throw-away container.
 
 ## Edge Cases

@@ -1,13 +1,20 @@
-"""One router for all web routes, guarded as a whole (decision rule 5, M6)."""
+"""The web routers (decision rule 4): a public one for /login, a session one for all else."""
 
 from fastapi import APIRouter, Depends
 
-from . import page_history, page_mcp, page_settings, page_status, page_tools
+from . import page_auth, page_history, page_mcp, page_settings, page_status, page_tools
+from .auth_deps import require_session
 from .guard import admin_guard
 
 
 def build_router() -> APIRouter:
-    router = APIRouter(dependencies=[Depends(admin_guard)])
-    for page in (page_status, page_mcp, page_tools, page_settings, page_history):
-        router.include_router(page.router)
-    return router
+    """Public: guard only. Session: guard first, then the session check."""
+    public = APIRouter(dependencies=[Depends(admin_guard)])
+    public.include_router(page_auth.public_router)
+    private = APIRouter(dependencies=[Depends(admin_guard), Depends(require_session)])
+    for page in (page_status, page_mcp, page_tools, page_settings, page_history, page_auth):
+        private.include_router(getattr(page, "session_router", None) or page.router)
+    root = APIRouter()
+    root.include_router(public)
+    root.include_router(private)
+    return root
