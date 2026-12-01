@@ -118,7 +118,11 @@ def spy_tasks(monkeypatch: pytest.MonkeyPatch) -> list["asyncio.Task[None]"]:
         tasks.append(task)
         return task
 
+    async def idle_sync(settings: DbSettings, read_servers: Any) -> None:
+        await asyncio.sleep(3600)
+
     monkeypatch.setattr(main_module, "retention_loop", idle)
+    monkeypatch.setattr(main_module, "registry_sync_loop", idle_sync)
     monkeypatch.setattr(asyncio, "create_task", create)
     return tasks
 
@@ -137,5 +141,6 @@ def test_loop_with_database_url_is_cancelled_on_exit(
     monkeypatch.setenv("OTA_DATABASE_URL", "postgresql+psycopg://u:p@h/d")
     tasks = spy_tasks(monkeypatch)
     with TestClient(main_module.create_app()):
-        assert len(tasks) == 1 and not tasks[0].done()
-    assert tasks[0].cancelled() and tasks[0].done()
+        # the retention loop and the registry sync loop
+        assert len(tasks) == 2 and not any(t.done() for t in tasks)
+    assert all(t.cancelled() and t.done() for t in tasks)
