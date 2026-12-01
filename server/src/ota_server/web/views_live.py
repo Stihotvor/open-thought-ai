@@ -1,11 +1,11 @@
 """Secret-free models of the live state: status, MCP servers, tools (decision rules 9, 11, 12)."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
-from typing import Protocol
+from typing import Any, Protocol
 
-from ..hub.types import ToolSpec
+from ..hub.types import SEP, ToolSpec
 from ..mcp.config import McpServerConfig
 
 
@@ -79,16 +79,37 @@ def build_mcp_servers(
     return tuple(views)
 
 
+LIVE = "live"
+STALE = "stale"
+NOT_LIVE = "not live"
+
+
 @dataclass(frozen=True)
 class ToolView:
     full_name: str
     description: str
     confirm: bool
+    state: str = LIVE
 
 
-def build_tools(sources: Sequence[LiveSource]) -> tuple[ToolView, ...]:
-    return tuple(
+def build_tools(
+    sources: Sequence[LiveSource], stored: Sequence[Mapping[str, Any]] = ()
+) -> tuple[ToolView, ...]:
+    """Live tools first. Stored tools that are not live follow, marked stale or not live."""
+    live = tuple(
         ToolView(spec.full_name, spec.description, spec.confirm)
         for source in sources
         for spec in source.specs()
     )
+    seen = {tool.full_name for tool in live}
+    others = tuple(
+        ToolView(
+            f"{row['server']}{SEP}{row['name']}",
+            "",
+            bool(row["confirm"]),
+            STALE if row["stale"] else NOT_LIVE,
+        )
+        for row in stored
+        if f"{row['server']}{SEP}{row['name']}" not in seen
+    )
+    return live + others

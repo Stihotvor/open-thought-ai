@@ -22,6 +22,13 @@ LIST_NEXT_SQL = (
     + f" WHERE ({_ACTIVITY}, id) < (CAST(:ts AS timestamptz), CAST(:id AS uuid))"  # nosec B608
     + _ORDER
 )
+STALE_DAYS = 30  # docs/data-model.md: tools not seen for 30 days are stale
+STORED_TOOLS_SQL = (
+    "SELECT s.name AS server, t.name, t.confirm, "
+    f"t.seen_at < now() - make_interval(days => {STALE_DAYS}) AS stale "  # nosec B608
+    "FROM tool t JOIN mcp_server s ON s.id = t.mcp_server_id "
+    "WHERE s.transport <> 'device' ORDER BY s.name, t.name"
+)
 EXISTS_SQL = "SELECT id FROM conversation WHERE id = CAST(:id AS uuid)"
 TURNS_SQL = (
     f"SELECT id, role, left(content, {CUT + 1}) AS content, truncated AS stored_truncated, "
@@ -42,6 +49,10 @@ def list_conversations(conn: Connection, cursor: tuple[str, str] | None) -> list
         return list(conn.execute(text(LIST_FIRST_SQL)).mappings().all())
     params = {"ts": cursor[0], "id": cursor[1]}
     return list(conn.execute(text(LIST_NEXT_SQL), params).mappings().all())
+
+
+def stored_tools(conn: Connection) -> list[Row]:
+    return list(conn.execute(text(STORED_TOOLS_SQL)).mappings().all())
 
 
 def conversation_exists(conn: Connection, conversation_id: str) -> bool:

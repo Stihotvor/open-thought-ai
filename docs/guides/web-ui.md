@@ -18,6 +18,9 @@ Use an SSH tunnel. Forward a local port to `127.0.0.1:8000` on the server host. 
 
 Do not add LAN addresses to the list. LAN access waits for issue #36. We accept this. It is the safest default.
 
+## Stale tools
+The server writes the live MCP tools into the database once a day. The Tools page shows "stale" for a stored tool that the server has not listed for 30 days, and "not live" for one that is missing now. The admin deletes stale tools after #36. A tool whose schema changes is switched off in the database.
+
 ## Workers
 Run one worker only. The pool budget is 3 connections for web pages and 1 for the retention job. More workers break this budget.
 

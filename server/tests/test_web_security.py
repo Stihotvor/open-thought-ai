@@ -99,6 +99,7 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
         ],
     )
     monkeypatch.setattr(queries, "fetch_settings", lambda _c: None)
+    monkeypatch.setattr(queries, "stored_tools", lambda _c: [])
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()

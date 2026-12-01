@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 
@@ -15,7 +15,7 @@ from ota_server.config import Settings, get_settings
 from ota_server.hub.types import ToolSpec
 from ota_server.main import create_app
 from ota_server.mcp.config import McpServerConfig
-from ota_server.web import page_data, page_mcp
+from ota_server.web import page_data, page_mcp, queries
 
 DIGEST = "0" * 64
 PIN = "sha256:" + "a" * 64
@@ -182,3 +182,33 @@ def test_hostile_text(monkeypatch: pytest.MonkeyPatch) -> None:
         body = client.get(path).text
         assert "<script>" not in body
         assert "&lt;script&gt;" in body
+
+
+STORED = [
+    {"server": "srv", "name": "ask", "confirm": True, "stale": False},
+    {"server": "srv", "name": "old", "confirm": True, "stale": True},
+    {"server": "srv", "name": "idle", "confirm": False, "stale": False},
+]
+
+
+def test_tools_page_marks_stale_and_not_live(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_db(monkeypatch, fail=False)
+    monkeypatch.setattr(queries, "stored_tools", lambda conn: STORED)
+    body = make_client([FakeSource("srv", [spec("srv", "ask")])]).get("/tools").text
+    assert body.count("srv__ask") == 1  # the live tool is not listed twice
+    assert "srv__old" in body and "stale" in body
+    assert "srv__idle" in body and "not live" in body
+
+
+def test_tools_page_without_the_database_still_lists_live_tools(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    @contextmanager
+    def down(settings: Any) -> Iterator[None]:
+        raise HTTPException(status_code=503, detail="Database unavailable")
+        yield
+
+    monkeypatch.setattr(page_data, "db_conn", down)
+    monkeypatch.setenv("OTA_DATABASE_URL", "postgresql://u:p@h/d")
+    response = make_client([FakeSource("srv", [spec("srv", "ask")])]).get("/tools")
+    assert response.status_code == 200 and "srv__ask" in response.text
