@@ -23,12 +23,14 @@ Threat model: a home LAN with guests and IoT devices, family members including c
 - Limits: text frame 1 KB, audio frame 3.2 KB, 30 s audio per turn, 5 s pre-auth and hello deadlines.
 
 ## Web UI
-- Admin password stored as an argon2 hash in `.env`. Login rate limit and lockout.
-- Session cookie `HttpOnly`, `SameSite=Strict`, `Secure` once behind TLS.
-- CSRF token on every state-changing route, plus `Origin` check.
-- Jinja autoescape on, no `|safe`. CSP and security headers.
-- Re-enter the password for: add MCP server, change secret headers, disable `confirm`, forget everything, regenerate token.
-- Audit log of admin changes.
+- Admin password stored as an argon2id hash in `.env` (`OTA_ADMIN_PASSWORD_HASH`, made by `ota-admin-hash`). The server refuses to start with the web on and no valid hash.
+- Login rate limit and lockout: 5 failures per client IP in 5 minutes lock that IP for 15 minutes. 20 failures in 15 minutes lock all logins for 15 minutes. State is in memory and resets on restart.
+- Session in memory, 256-bit id. Cookie `HttpOnly`, `SameSite=Strict`, `Secure` when `OTA_WEB_COOKIE_SECURE=true`. Idle 30 minutes, absolute 8 hours. A new id on login and on re-auth.
+- CSRF token on every state-changing route, plus `Origin` check. The login form uses a double-submit cookie.
+- Jinja autoescape on, no `|safe`. CSP and security headers (`form-action 'self'`).
+- Re-enter the password for dangerous actions (`require_recent_auth`, valid 5 minutes). The write forms that use it come later: add MCP server, change secret headers, disable `confirm`, forget everything, regenerate token.
+- Audit log table `admin_audit` for login, logout, lockout, re-auth and CSRF rejections. Without a database, events go to the server log. Write forms must fail closed when the audit insert fails (later issue).
+- The peer allowlist from #35 stays the first check.
 
 ## MCP hub and tools
 - New tools start `enabled=false`, `confirm=true`. Tools are namespaced `<server>__<tool>`.

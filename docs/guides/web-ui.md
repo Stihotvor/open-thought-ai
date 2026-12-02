@@ -13,10 +13,27 @@ With Docker port publishing, a request from the host arrives from the bridge gat
 2. Set `OTA_WEB_ALLOWED_CLIENTS=127.0.0.1,::1,<gateway>` in `.env`.
 3. Restart the stack.
 
-## Access from another machine
-Use an SSH tunnel. Forward a local port to `127.0.0.1:8000` on the server host. Then open `http://127.0.0.1:<local port>` on your machine.
+## Admin login
+The pages need a login. Make the password hash on your machine. The command asks for the password twice and prints only the hash.
 
-Do not add LAN addresses to the list. LAN access waits for issue #36. We accept this. It is the safest default.
+```bash
+ota-admin-hash
+```
+
+Put the hash in `.env` as `OTA_ADMIN_PASSWORD_HASH=<hash>`. With `OTA_WEB_ENABLED=true` and no valid hash, the server does not start. The error names the setting only.
+
+Open `/login` and enter the password. The session ends after 30 minutes without use or after 8 hours. A server restart ends all sessions and clears the lockout counters.
+
+After 5 wrong passwords from one address in 5 minutes, that address waits 15 minutes. After 20 wrong passwords from all addresses in 15 minutes, all logins wait 15 minutes. The answer is 429 with `Retry-After`. A correct password during a lock does not log in.
+
+Set `OTA_WEB_COOKIE_SECURE=true` when you serve the pages over HTTPS. Without TLS, send the pages only over a trusted network or an SSH tunnel. The server logs a warning when the flag is off and the allowlist holds a non-loopback address.
+
+Every login, failure, lockout, logout and re-auth writes a row to `admin_audit` (no password, no session id). Without a database the event goes to the server log.
+
+## Access from another machine
+The peer allowlist is still the first check. To open the pages from your LAN, add the LAN address of your browser machine to `OTA_WEB_ALLOWED_CLIENTS`. Then log in. An SSH tunnel to `127.0.0.1:8000` also works and needs no change.
+
+Do not add a whole network. Do not run the pages behind a reverse proxy on the same host: every remote client would look local to the guard.
 
 ## Stale tools
 The server writes the live MCP tools into the database once a day. The Tools page shows "stale" for a stored tool that the server has not listed for 30 days, and "not live" for one that is missing now. The admin deletes stale tools after #36. A tool whose schema changes is switched off in the database.
@@ -55,5 +72,5 @@ We ran this check on 2026-12-01 (see `docs/design/web-pages/qa/results.md`, QA-0
 Warning: do not trust other containers on the same Docker host. Docker masquerades their requests to the gateway address. They get 200 when the gateway is in the list.
 
 ## Do not put the pages behind a proxy
-The guard trusts only the address of the TCP peer. A reverse proxy or a tunnel on the same host makes every remote client look like 127.0.0.1. Do not run the pages behind one until the admin login (#36) exists.
+The guard trusts only the address of the TCP peer. A reverse proxy or a tunnel on the same host makes every remote client look like 127.0.0.1. The login is the second check, but keep the proxy off anyway.
 Start the server with `--no-proxy-headers` when you run `uvicorn` yourself. The Docker image already does this.
