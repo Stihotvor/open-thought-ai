@@ -1,0 +1,10 @@
+{
+  "slug": "admin-login",
+  "tasks": [
+    {"id": "T1", "wave": 1, "title": "Password hash, settings, startup check, ota-admin-hash CLI", "files": ["server/pyproject.toml", "server/uv.lock", "server/src/ota_server/config.py", "server/src/ota_server/web/auth_password.py", "server/src/ota_server/web/admin_hash_cli.py"], "done": "decision rules 1, 3; tests for verify, dummy verify, bad hash, CLI, settings"},
+    {"id": "T2", "wave": 1, "title": "SessionStore and LoginThrottle with injected clock", "files": ["server/src/ota_server/web/auth_sessions.py", "server/src/ota_server/web/auth_throttle.py"], "done": "decision rules 2, 6, 9; fake-clock tests incl. caps and sweep"},
+    {"id": "T3", "wave": 1, "title": "Migration 0003 admin_audit and AuditWriter", "files": ["server/src/ota_server/db/migrations/versions/0003_admin_audit.py", "server/src/ota_server/web/auth_audit.py"], "done": "decision rule 11; unit tests, integration test gated by OTA_TEST_DATABASE_URL"},
+    {"id": "T4", "wave": 2, "depends": ["T1", "T2", "T3"], "title": "Dependencies, auth routes, templates, router split, headers, wiring", "files": ["server/src/ota_server/web/auth_deps.py", "server/src/ota_server/web/page_auth.py", "server/src/ota_server/web/templates/login.html", "server/src/ota_server/web/templates/reauth.html", "server/src/ota_server/web/routes.py", "server/src/ota_server/web/headers.py", "server/src/ota_server/web/__init__.py"], "done": "decision rules 4, 5, 7, 8, 10, 12, 13; existing web tests updated"},
+    {"id": "T5", "wave": 3, "depends": ["T4"], "title": "Docs", "files": ["docs/guides/web-ui.md", "docs/data-model.md", "docs/security.md"], "done": "decision rule 14"}
+  ]
+}

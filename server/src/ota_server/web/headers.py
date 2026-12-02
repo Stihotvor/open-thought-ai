@@ -10,14 +10,23 @@ log = logging.getLogger(__name__)
 
 HEADERS = {
     "Content-Security-Policy": (
-        "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'none'; "
+        "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; "
         "frame-ancestors 'none'; base-uri 'none'"
     ),
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "no-store",
 }
-WEB_PREFIXES = ("/mcp", "/tools", "/settings", "/history", "/static")
+WEB_PREFIXES = (
+    "/mcp",
+    "/tools",
+    "/settings",
+    "/history",
+    "/static",
+    "/login",
+    "/logout",
+    "/reauth",
+)
 
 
 def is_web_path(path: str) -> bool:
@@ -35,6 +44,7 @@ class SecurityHeadersMiddleware:
             await self.app(scope, receive, send)
             return
         started = False
+        fixed = HEADERS
 
         async def send_with_headers(message: Message) -> None:
             nonlocal started
@@ -42,7 +52,7 @@ class SecurityHeadersMiddleware:
                 started = True
                 message.setdefault("headers", [])
                 headers = MutableHeaders(scope=message)
-                for name, value in HEADERS.items():
+                for name, value in fixed.items():
                     headers[name] = value
             await send(message)
 

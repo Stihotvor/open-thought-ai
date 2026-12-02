@@ -12,6 +12,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
+from web_auth_support import HASH, bypass_session
 
 from ota_server.config import Settings, get_settings
 from ota_server.db.settings import DbSettings
@@ -60,6 +61,7 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
     monkeypatch.setenv("OTA_DEVICE_ID", "test")
     monkeypatch.setenv("OTA_DEVICE_TOKEN_SHA256", DIGEST)
     monkeypatch.setenv("OTA_WEB_ENABLED", "true")
+    monkeypatch.setenv("OTA_ADMIN_PASSWORD_HASH", HASH)
     monkeypatch.setenv("OTA_DATABASE_URL", DB_URL)
     monkeypatch.setenv("MCP_HDR", HEADER_SECRET)
     entries = [
@@ -107,6 +109,7 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
 
 def make_client() -> TestClient:
     app: FastAPI = create_app(Settings())  # type: ignore[call-arg]
+    bypass_session(app)
     app.state.mcp_sources = [FakeSource(SCRIPT)]
 
     def opener() -> Callable[[DbSettings], AbstractContextManager[Any]]:
@@ -161,6 +164,7 @@ def test_lint_catches_bad_samples() -> None:
 
 def test_headers_on_404_and_500() -> None:
     app: FastAPI = create_app(Settings())  # type: ignore[call-arg]
+    bypass_session(app)
 
     def boom() -> None:
         raise RuntimeError(HEADER_SECRET)

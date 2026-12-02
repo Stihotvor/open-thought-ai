@@ -12,6 +12,10 @@
 <a href="/tools">Tools</a>
 <a href="/settings">Settings</a>
 <a href="/history">History</a>
+{% if csrf_token %}<form method="post" action="/logout">
+<input type="hidden" name="csrf" value="{{ csrf_token }}">
+<button type="submit">Log out</button>
+</form>{% endif %}
 </nav>
 <main>
 <h1>{{ title }}</h1>

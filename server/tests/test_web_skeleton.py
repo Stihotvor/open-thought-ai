@@ -7,6 +7,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from web_auth_support import HASH, bypass_session
 
 from ota_server.config import Settings
 from ota_server.main import create_app
@@ -14,7 +15,7 @@ from ota_server.web.guard import admin_guard
 
 DIGEST = "0" * 64
 CSP = (
-    "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'none'; "
+    "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; "
     "frame-ancestors 'none'; base-uri 'none'"
 )
 SERVER_DIR = Path(__file__).resolve().parent.parent
@@ -49,9 +50,12 @@ class WithPeer:
 
 def enabled_app(monkeypatch: pytest.MonkeyPatch, clients: str | None = None) -> FastAPI:
     monkeypatch.setenv("OTA_WEB_ENABLED", "true")
+    monkeypatch.setenv("OTA_ADMIN_PASSWORD_HASH", HASH)
     if clients is not None:
         monkeypatch.setenv("OTA_WEB_ALLOWED_CLIENTS", clients)
-    return create_app(load())
+    app = create_app(load())
+    bypass_session(app)  # these tests are about the guard, not the login
+    return app
 
 
 def client_for(app: FastAPI, peer: str | None) -> TestClient:
@@ -81,7 +85,7 @@ def unguarded(app: FastAPI) -> list[str]:
         for method in methods
         if client.request(method, path.replace("{", "").replace("}", "")).status_code != 418
     ]
-    app.dependency_overrides.clear()
+    del app.dependency_overrides[admin_guard]
     return found
 
 

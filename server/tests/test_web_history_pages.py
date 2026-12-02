@@ -12,6 +12,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
+from web_auth_support import HASH, bypass_session
 
 from ota_server.config import Settings
 from ota_server.db.settings import DbSettings
@@ -44,6 +45,7 @@ def fakes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Fakes:
     monkeypatch.setenv("OTA_DEVICE_ID", "test")
     monkeypatch.setenv("OTA_DEVICE_TOKEN_SHA256", DIGEST)
     monkeypatch.setenv("OTA_WEB_ENABLED", "true")
+    monkeypatch.setenv("OTA_ADMIN_PASSWORD_HASH", HASH)
     monkeypatch.delenv("OTA_DATABASE_URL", raising=False)
     state = Fakes()
 
@@ -67,6 +69,7 @@ def fake_conn(state: Fakes) -> Iterator[object]:
 
 def make_client(state: Fakes) -> TestClient:
     app: FastAPI = create_app(Settings())  # type: ignore[call-arg]
+    bypass_session(app)
     url = None if state.url is None else SecretStr(state.url)
 
     def opener() -> Callable[[DbSettings], AbstractContextManager[Any]]:

@@ -86,6 +86,7 @@ erDiagram
   Values must be env names with the `MCP_SECRET_` prefix. Secret values never enter Postgres.
 - `tool`: unique `(mcp_server_id, name)`. New tools: `enabled=false`, `confirm=true`. `schema_hash` change → `enabled=false`, re-approval in UI.
 - Indexes: `turn (conversation_id, id)`, `conversation (coalesce(ended_at, started_at), id)` named `ix_conversation_last_activity_id` (migration 0002 replaced `ix_conversation_last_activity`). A failed concurrent build leaves an INVALID index: check `pg_index.indisvalid` and drop it before a retry.
+- `admin_audit` (migration 0003): `id bigserial`, `ts timestamptz`, `event` (CHECK in `login_ok`, `login_failed`, `lockout`, `logout`, `reauth_ok`, `reauth_failed`, `csrf_rejected`), `client_ip inet`, `detail jsonb` (keys `reason`, `locked_for` only). The app role has INSERT and SELECT only: the migration revokes UPDATE, DELETE and TRUNCATE. No retention rule yet (follow-up).
 
 ## Retention and deletion
 - Daily job deletes **whole conversations** where `coalesce(ended_at, started_at) < now() - retention_days`, in batches of 500. Turns go by cascade.

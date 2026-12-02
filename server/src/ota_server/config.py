@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     web_enabled: bool = False
     web_allowed_clients: str = "127.0.0.1,::1"
 
+    # Admin login: argon2id hash of the password (made by ota-admin-hash). Checked by mount_web.
+    admin_password_hash: str = ""
+    web_cookie_secure: bool = False
+
     @field_validator("web_allowed_clients")
     @classmethod
     def _check_clients(cls, value: str) -> str:

@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
+from web_auth_support import HASH, bypass_session
 
 from ota_server.config import Settings, get_settings
 from ota_server.hub.types import ToolSpec
@@ -56,6 +57,7 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
     monkeypatch.setenv("OTA_DEVICE_ID", "test")
     monkeypatch.setenv("OTA_DEVICE_TOKEN_SHA256", DIGEST)
     monkeypatch.setenv("OTA_WEB_ENABLED", "true")
+    monkeypatch.setenv("OTA_ADMIN_PASSWORD_HASH", HASH)
     monkeypatch.delenv("OTA_DATABASE_URL", raising=False)
     monkeypatch.delenv("OTA_MCP_SERVERS_FILE", raising=False)
     get_settings.cache_clear()
@@ -78,6 +80,7 @@ def remote(name: str, **extra: Any) -> dict[str, Any]:
 
 def make_client(sources: list[FakeSource] | None = None) -> TestClient:
     app: FastAPI = create_app(Settings())  # type: ignore[call-arg]
+    bypass_session(app)
     app.state.mcp_sources = sources or []
 
     class Peer:

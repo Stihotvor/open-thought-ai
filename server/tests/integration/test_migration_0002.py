@@ -53,7 +53,7 @@ def test_upgrade_swaps_the_index(settings: DbSettings, admin_engine: Engine) -> 
 
 def test_downgrade_restores_the_old_index(settings: DbSettings, admin_engine: Engine) -> None:
     migrate(settings)
-    migrate(settings, downgrade=True, allow_downgrade=True)
+    migrate(settings, downgrade=True, allow_downgrade=True, downgrade_target="0001")
     assert valid_state(admin_engine, settings, OLD) is True
     assert valid_state(admin_engine, settings, NEW) is None
 
