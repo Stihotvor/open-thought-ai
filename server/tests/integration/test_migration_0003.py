@@ -37,7 +37,7 @@ def test_app_role_can_insert_and_select_only(app_instance: AppInstance) -> None:
     schema = app_instance.schema
     conn = connect(app_instance.app)
     try:
-        row = conn.execute(text(f"SELECT event, client_ip::text FROM {schema}.admin_audit")).one()
+        row = conn.execute(text(f"SELECT event, host(client_ip) FROM {schema}.admin_audit")).one()
         assert tuple(row) == ("login_ok", "203.0.113.7")
         conn.rollback()
         for sql in (

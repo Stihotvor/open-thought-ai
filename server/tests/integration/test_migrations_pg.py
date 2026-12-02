@@ -21,7 +21,7 @@ from ota_server.db.migrate import MigrationError, migrate
 from ota_server.db.names import schema_name
 from ota_server.db.settings import DbSettings
 
-TABLES = {"conversation", "turn", "settings", "mcp_server", "tool"}
+TABLES = {"conversation", "turn", "settings", "mcp_server", "tool", "admin_audit"}
 LONG_WAIT_SECONDS = 11.0
 
 
