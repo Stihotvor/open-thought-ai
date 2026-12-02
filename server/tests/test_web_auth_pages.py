@@ -96,7 +96,9 @@ def test_missing_password_field() -> None:
     assert "Traceback" not in response.text
 
 
-def test_lockout_blocks_the_correct_password(caplog: pytest.LogCaptureFixture) -> None:
+def test_lockout_blocks_the_correct_password(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """QA-104, QA-109, QA-110"""
     app, auth, audit = make_app()
     client = make_client(app)
@@ -105,14 +107,19 @@ def test_lockout_blocks_the_correct_password(caplog: pytest.LogCaptureFixture) -
     assert audit.events().count("lockout") == 1
     calls: list[str] = []
     real = auth.checker.verify
-    auth.checker.verify = lambda pw: calls.append(pw) or real(pw)  # type: ignore[method-assign]
+
+    def spy(pw: str) -> bool:
+        calls.append(pw)
+        return real(pw)
+
+    monkeypatch.setattr(auth.checker, "verify", spy)
     wrong = login(client, WRONG)
     right = login(client, PASSWORD)
     assert wrong.status_code == right.status_code == 429
     assert 1 <= int(right.headers["retry-after"]) <= 900
     assert "ota_session" not in client.cookies
     assert body_text(wrong.text) == body_text(right.text)
-    assert len(calls) == 2
+    assert calls == []  # a locked IP is refused before any verify (review fix)
 
 
 def test_four_failures_do_not_lock_and_success_clears() -> None:

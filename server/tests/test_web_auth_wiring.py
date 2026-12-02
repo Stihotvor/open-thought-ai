@@ -170,7 +170,7 @@ def test_no_secret_in_logs_pages_or_audit(caplog: pytest.LogCaptureFixture) -> N
             assert secret not in repr(headers)
 
 
-def test_verify_is_bounded_to_two() -> None:
+def test_verify_is_bounded_to_two(monkeypatch: pytest.MonkeyPatch) -> None:
     """QA-154"""
     app, auth, _audit = make_app()
     state = {"now": 0, "max": 0}
@@ -185,7 +185,7 @@ def test_verify_is_bounded_to_two() -> None:
             state["now"] -= 1
         return False
 
-    auth.checker.verify = slow  # type: ignore[method-assign]
+    monkeypatch.setattr(auth.checker, "verify", slow)
 
     def attempt() -> None:
         login(make_client(app), WRONG)

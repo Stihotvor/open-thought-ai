@@ -30,6 +30,7 @@ def test_downgrade_drops_and_upgrade_restores(settings: DbSettings, admin_engine
 
 
 def test_app_role_can_insert_and_select_only(app_instance: AppInstance) -> None:
+    """QA-140: the app role gets no UPDATE, DELETE or TRUNCATE; INSERT and SELECT work."""
     from ota_server.db.engine import connect
 
     writer = AuditWriter(connect, app_instance.app)
@@ -53,6 +54,7 @@ def test_app_role_can_insert_and_select_only(app_instance: AppInstance) -> None:
 
 
 def test_check_constraint_rejects_unknown_event(settings: DbSettings, admin_engine: Engine) -> None:
+    """QA-141: the database rejects an unknown event name."""
     migrate(settings)
     schema = schema_name(settings.device_id)
     with admin_engine.connect() as conn, pytest.raises(Exception, match="ck_admin_audit_event"):

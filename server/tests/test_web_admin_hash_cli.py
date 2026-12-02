@@ -23,6 +23,7 @@ def feed(monkeypatch: pytest.MonkeyPatch, answers: list[str]) -> list[str]:
 def test_prints_only_the_hash(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """QA-147 (hash printed and verifies; the hidden prompt itself is manual)."""
     prompts = feed(monkeypatch, [PW, PW])
     assert admin_hash_cli.main([]) == 0
     out = capsys.readouterr()
@@ -57,6 +58,7 @@ def test_empty_password_exits_1(
 
 
 def test_no_password_argument(capsys: pytest.CaptureFixture[str]) -> None:
+    """QA-148: a password in argv is refused and no hash printed."""
     with pytest.raises(SystemExit) as exc:
         admin_hash_cli.main([PW])
     assert exc.value.code != 0

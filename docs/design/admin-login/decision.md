@@ -36,6 +36,12 @@ Rules the build must follow:
 13. Logs and pages never show a password, session id, CSRF token, hash or cookie value. Tests capture logs and responses and search for the test values.
 14. Docs: update `docs/guides/web-ui.md` (login, `ota-admin-hash`, `.env` values, restart effect), `docs/data-model.md` (table), `docs/security.md` (Web UI status).
 
+## Review fixes (2026-12-02)
+Security review findings, changed rules:
+- Rule 8: `LoginThrottle.begin(ip)` reserves an attempt before the verify. It refuses (429) when in-flight plus recent failures for the IP reach the limit, or when a lock is active, so a locked or full IP does no verify. After the verify the lock is read again: a lock made meanwhile refuses even a matching password. A success calls `record_success` and clears. More than 8 requests waiting for the verify slots get 429 at once (`Retry-After: 1`). The login and re-auth form bodies are capped at 4 KB (413, checked on `Content-Length` and on the streamed length before parsing). `csrf_rejected` audit rows are limited to 10 per minute per process; later ones go to the log only.
+- Rule 9: the per-IP table never drops an IP with an active lock or an attempt in flight. When the table is full of those, new IPs count as locked for 60 s (fail closed).
+- Rule 12: `mount_web` logs a WARNING when `OTA_WEB_COOKIE_SECURE` is false and the allowlist holds a non-loopback address (no raise).
+
 ## Review (2026-12-01)
 Architect pass by the lead on all four paths. Path 2 is not feasible without breaking E4 and C7. Path 3 breaks E9 after a restart. A dba pass on migration 0003 runs in the build stage, and the review stage runs the security pass because this change touches auth and secrets.
 

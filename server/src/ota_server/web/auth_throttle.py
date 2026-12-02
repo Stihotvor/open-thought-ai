@@ -7,6 +7,8 @@ from collections.abc import Callable
 IP_FAILS, IP_WINDOW, IP_LOCK = 5, 300.0, 900.0
 GLOBAL_FAILS, GLOBAL_WINDOW, GLOBAL_LOCK = 20, 900.0, 900.0
 MAX_IPS = 1024
+FULL_WAIT = 60  # seconds a new IP waits when the table is full of active locks
+BUSY_WAIT = 1  # seconds to wait when the in-flight and recent failures fill the budget
 
 
 class _Bucket:
@@ -16,9 +18,16 @@ class _Bucket:
         self.times: deque[float] = deque()
         self.locked_until = 0.0
         self.last = 0.0
+        self.inflight = 0
 
     def remaining(self, now: float) -> float:
         return max(0.0, self.locked_until - now)
+
+    def used(self, now: float, window: float) -> int:
+        """Recent failures plus attempts in flight."""
+        while self.times and now - self.times[0] > window:
+            self.times.popleft()
+        return len(self.times) + self.inflight
 
     def fail(self, now: float, limit: int, window: float, lock: float) -> bool:
         """Record a failure. True when this one crossed the threshold."""
@@ -59,16 +68,47 @@ class LoginThrottle:
             bucket = self._ips.get(ip)
             if bucket is not None:
                 left = max(left, bucket.remaining(now))
-            return int(left + 0.999) if left > 0 else 0
+            return self._wait(left)
+
+    def begin(self, ip: str) -> int:
+        """Reserve one attempt. Returns 0 when reserved, else the seconds to wait."""
+        with self._lock:
+            now = self._clock()
+            left = self._global.remaining(now)
+            bucket = self._ips.pop(ip, None)
+            if bucket is None:
+                if not self._make_room(now):
+                    return max(FULL_WAIT, self._wait(left))
+                bucket = _Bucket()
+            self._ips[ip] = bucket
+            left = max(left, bucket.remaining(now))
+            if left > 0:
+                return self._wait(left)
+            if bucket.used(now, IP_WINDOW) >= IP_FAILS:
+                return BUSY_WAIT
+            bucket.inflight += 1
+            bucket.last = now
+            return 0
+
+    def release(self, ip: str) -> None:
+        """Give back a reservation that ended without a failure or a success."""
+        with self._lock:
+            bucket = self._ips.get(ip)
+            if bucket is not None and bucket.inflight > 0:
+                bucket.inflight -= 1
 
     def record_failure(self, ip: str) -> str:
         """Returns 'none', 'ip_lock' or 'global_lock' when a threshold was just crossed."""
         with self._lock:
             now = self._clock()
-            bucket = self._ips.pop(ip, None) or _Bucket()
-            self._ips[ip] = bucket
-            self._trim()
-            ip_hit = bucket.fail(now, IP_FAILS, IP_WINDOW, IP_LOCK)
+            bucket = self._ips.pop(ip, None)
+            if bucket is None and self._make_room(now):
+                bucket = _Bucket()
+            ip_hit = False
+            if bucket is not None:
+                self._ips[ip] = bucket
+                bucket.inflight = max(0, bucket.inflight - 1)
+                ip_hit = bucket.fail(now, IP_FAILS, IP_WINDOW, IP_LOCK)
             global_hit = self._global.fail(now, GLOBAL_FAILS, GLOBAL_WINDOW, GLOBAL_LOCK)
             if global_hit:
                 return "global_lock"
@@ -76,8 +116,27 @@ class LoginThrottle:
 
     def record_success(self, ip: str) -> None:
         with self._lock:
-            self._ips.pop(ip, None)
+            bucket = self._ips.get(ip)
+            if bucket is None:
+                return
+            bucket.inflight = max(0, bucket.inflight - 1)
+            bucket.times.clear()
+            if bucket.inflight == 0 and bucket.remaining(self._clock()) == 0:
+                del self._ips[ip]
 
-    def _trim(self) -> None:
-        while len(self._ips) > MAX_IPS:
-            del self._ips[next(iter(self._ips))]
+    @staticmethod
+    def _wait(left: float) -> int:
+        return int(left + 0.999) if left > 0 else 0
+
+    def _make_room(self, now: float) -> bool:
+        """Evict the oldest idle bucket until a new one fits. Never evicts an active lock
+        or an attempt in flight. False when the table is full of those (fail closed)."""
+        while len(self._ips) >= MAX_IPS:
+            victim = next(
+                (k for k, b in self._ips.items() if b.inflight == 0 and b.remaining(now) == 0),
+                None,
+            )
+            if victim is None:
+                return False
+            del self._ips[victim]
+        return True

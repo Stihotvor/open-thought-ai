@@ -16,6 +16,7 @@ from .auth_deps import (
     drop_cookie,
     origin_ok,
     put_cookie,
+    read_form,
     record,
     reject,
     require_csrf,
@@ -23,7 +24,7 @@ from .auth_deps import (
     safe_next,
 )
 from .auth_sessions import Session
-from .auth_state import AuthState
+from .auth_state import MAX_VERIFIES, MAX_WAITERS, AuthState
 from .auth_throttle import GLOBAL_LOCK, IP_LOCK
 from .page_data import render
 
@@ -42,17 +43,32 @@ def _verify(state: AuthState, password: str) -> bool:
 
 
 async def attempt(state: AuthState, ip: str, password: str) -> tuple[str, int]:
-    """Rule 8: read the lock, verify always (threadpool, bounded), then decide.
+    """Rule 8: reserve an attempt, verify (threadpool, bounded), re-check the lock, decide.
 
-    Returns ("locked", seconds), ("ok", 0) or ("bad", 0)."""
-    wait = state.throttle.check(ip)
-    matched = await run_in_threadpool(_verify, state, password)
+    Returns ("locked", seconds), ("ok", 0) or ("bad", 0). A lock made while the verify ran
+    (by concurrent failures) refuses even a matching password."""
+    if state.verify_waiting >= MAX_VERIFIES + MAX_WAITERS:
+        return "locked", 1
+    wait = state.throttle.begin(ip)
     if wait > 0:
         return "locked", wait
-    if matched:
-        state.throttle.record_success(ip)
-        return "ok", 0
-    return "bad", 0
+    state.verify_waiting += 1
+    reserved = True
+    try:
+        matched = await run_in_threadpool(_verify, state, password)
+        wait = state.throttle.check(ip)
+        if wait > 0:
+            return "locked", wait
+        if matched:
+            reserved = False
+            state.throttle.record_success(ip)
+            return "ok", 0
+        reserved = False  # note_failure books the failure and ends the reservation
+        return "bad", 0
+    finally:
+        state.verify_waiting -= 1
+        if reserved:
+            state.throttle.release(ip)
 
 
 async def note_failure(state: AuthState, ip: str, event: str) -> None:
@@ -100,7 +116,7 @@ def login_form(request: Request) -> Response:
 @public_router.post("/login")
 async def login_submit(request: Request) -> Response:
     state, ip = auth_state(request), client_ip(request)
-    form = await request.form()
+    form = await read_form(request)
     expected = request.cookies.get(LOGIN_CSRF_COOKIE, "")
     if not (origin_ok(request) and csrf_matches(form.get("csrf"), expected)):
         raise await reject(state, ip)
@@ -153,7 +169,7 @@ def reauth_form(request: Request, target: str | None = Query(None, alias="next")
 @session_router.post("/reauth", dependencies=[Depends(require_csrf)])
 async def reauth_submit(request: Request, session: Session = Depends(require_session)) -> Response:
     state, ip = auth_state(request), client_ip(request)
-    form = await request.form()
+    form = await read_form(request)
     target = _next_of(form)
     outcome, wait = await attempt(state, ip, password_of(form))
     if outcome == "locked":

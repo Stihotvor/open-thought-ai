@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import Connection
 
 from ota_server.config import Settings, get_settings
 from ota_server.db.settings import DbSettings
@@ -36,11 +37,15 @@ class Clock:
         return self.now
 
 
+def _no_connection(_settings: DbSettings) -> Connection:
+    raise AssertionError("RecordingAudit never opens a database")
+
+
 class RecordingAudit(AuditWriter):
     """Keeps events in a list instead of writing them."""
 
     def __init__(self) -> None:
-        super().__init__(lambda _s: None, DbSettings(device_id="test"))  # type: ignore[arg-type]
+        super().__init__(_no_connection, DbSettings(device_id="test"))
         self.rows: list[tuple[str, str | None, dict[str, Any]]] = []
 
     def record(

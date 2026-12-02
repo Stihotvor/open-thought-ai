@@ -1,15 +1,19 @@
 """Dependencies of the admin login: session, CSRF, Origin, recent auth (rules 5, 7, 10)."""
 
 import hmac
-from urllib.parse import quote, urlsplit
+import logging
+from urllib.parse import parse_qsl, quote, urlsplit
 
 from fastapi import Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import FormData, UploadFile
 from starlette.responses import Response
 
 from .auth_sessions import Session
 from .auth_state import AuthState
 
+log = logging.getLogger(__name__)
+MAX_FORM_BYTES = 4096
 SESSION_COOKIE = "ota_session"
 LOGIN_URL = "/login"
 REAUTH_WINDOW_S = 300.0
@@ -107,13 +111,37 @@ def csrf_matches(sent: object, expected: str) -> bool:
 
 
 async def reject(state: AuthState, ip: str) -> HTTPException:
-    await record(state, "csrf_rejected", ip)
+    if state.csrf_audit_allowed():
+        await record(state, "csrf_rejected", ip)
+    else:
+        log.info("audit event=csrf_rejected ip=%s (rate limited)", ip)
     return HTTPException(status_code=403, detail="Forbidden")
+
+
+async def read_form(request: Request) -> FormData:
+    """The urlencoded body as a form, capped at MAX_FORM_BYTES (413 before any parsing)."""
+    cached = getattr(request.state, "admin_form", None)
+    if cached is not None:
+        return cached  # type: ignore[no-any-return]
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_FORM_BYTES:
+        raise HTTPException(status_code=413, detail="Request too large")
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_FORM_BYTES:
+            raise HTTPException(status_code=413, detail="Request too large")
+    pairs: list[tuple[str, str | UploadFile]] = [
+        (k, v) for k, v in parse_qsl(body.decode("utf-8", "replace"), keep_blank_values=True)
+    ]
+    form = FormData(pairs)
+    request.state.admin_form = form
+    return form
 
 
 async def require_csrf(request: Request, session: Session = Depends(require_session)) -> None:
     """Session routes: the per-session token in the form and a matching Origin."""
-    form = await request.form()
+    form = await read_form(request)
     if origin_ok(request) and csrf_matches(form.get("csrf"), session.csrf):
         return
     raise await reject(auth_state(request), client_ip(request))
