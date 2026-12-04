@@ -10,6 +10,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 
 from .config import Settings, get_settings
+from .db.voice_settings import DEFAULT_VOICE_SETTINGS
 from .protocol import HELLO_TIMEOUT, PROTO_VERSION, Close, ProtocolError, parse_text
 from .ratelimit import TokenBucket
 from .session import DeviceSession
@@ -78,20 +79,21 @@ async def device_endpoint(ws: WebSocket, settings: Settings = Depends(get_settin
 
     await slot.take(ws)
     reply_source = ws.app.state.reply_source  # set at startup in main.py
+    voice = getattr(ws.app.state, "voice_settings", DEFAULT_VOICE_SETTINGS)  # the startup snapshot
     session = DeviceSession(
         ws,
         reply_source,
         turn_limit=slot.turn_limit(settings),
         history_turns=settings.history_turns,
         mcp_sources=ws.app.state.mcp_sources,  # shared by all sessions (main.py)
-        language=settings.language,  # the same setting as the pipeline's (main.py)
+        language=voice.language,  # the same setting as the pipeline's (main.py)
     )
     await ws.send_json(
         {
             "type": "hello",
             "proto": PROTO_VERSION,
-            "language": settings.language,
-            "volume": settings.volume,
+            "language": voice.language,
+            "volume": voice.volume,
         }
     )
     try:

@@ -14,6 +14,7 @@ from ota_server import retention_loop as loop_module
 from ota_server.config import get_settings
 from ota_server.db.retention import RetentionResult
 from ota_server.db.settings import DbSettings
+from ota_server.db.voice_settings import DEFAULT_VOICE_SETTINGS
 
 SETTINGS = DbSettings(device_id="dev1", database_url=SecretStr("postgresql+psycopg://u:p@h/d"))
 
@@ -140,6 +141,7 @@ def test_loop_with_database_url_is_cancelled_on_exit(
 ) -> None:
     monkeypatch.setenv("OTA_DATABASE_URL", "postgresql+psycopg://u:p@h/d")
     tasks = spy_tasks(monkeypatch)
+    monkeypatch.setattr(main_module, "load_voice_settings", lambda _s: DEFAULT_VOICE_SETTINGS)
     with TestClient(main_module.create_app()):
         # the retention loop and the registry sync loop
         assert len(tasks) == 2 and not any(t.done() for t in tasks)

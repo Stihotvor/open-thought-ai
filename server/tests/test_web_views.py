@@ -104,7 +104,9 @@ def test_settings_view_holds_no_secret(monkeypatch: pytest.MonkeyPatch) -> None:
     assert prompt.value == "17 characters"
     assert prompt.source == "db"
     db_used = [i.name for i in view.items if i.source == "db" and i.status == "used"]
-    assert db_used == ["retention_days"]
+    assert db_used == ["language", "voice", "system_prompt", "volume", "retention_days"]
+    unused = [i.name for i in view.items if i.status == "not used yet"]
+    assert unused == ["memory_retention_days", "speech_cap_s"]
     assert all(i.status == "used" for i in view.items if i.source == "env")
     assert "pipeline" in [i.name for i in view.items]
     assert {i.source for i in view.items} == {"env", "db"}
@@ -114,3 +116,15 @@ def test_settings_view_without_row() -> None:
     env = Settings(device_id="test", device_token_sha256="0" * 64)
     view = views.build_settings_view(env, None)
     assert {i.source for i in view.items} == {"env"}
+
+
+def test_env_fields_hold_only_pipeline() -> None:
+    assert views.ENV_FIELDS == ("pipeline",)
+    env = Settings(device_id="test", device_token_sha256="0" * 64)
+    row: dict[str, Any] = {k: 1 for k in views.DB_FIELDS}
+    row["system_prompt"] = "secret text"
+    view = views.build_settings_view(env, row)
+    for name in ("language", "voice", "system_prompt", "volume"):
+        assert [i.source for i in view.items if i.name == name] == ["db"]
+    prompt = next(i for i in view.items if i.name == "system_prompt")
+    assert prompt.value == "11 characters"
