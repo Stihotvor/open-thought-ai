@@ -256,10 +256,11 @@ def _retrieve(task: asyncio.Task[Any]) -> None:
 class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable ReplySource
     """A ReplySource for DeviceSession: device PCM in, reply PCM out."""
 
-    def __init__(self, client: ModelClient, language: str, voice: str) -> None:
+    def __init__(self, client: ModelClient, language: str, voice: str, extra: str = "") -> None:
         self.client = client
         self.language = language
         self.voice = voice
+        self.extra = extra
         self.turns = 0  # the id of the latest turn in the turn.latency line
 
     def messages(self, text: str, history: History) -> list[dict[str, Any]]:
@@ -276,7 +277,7 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
                 {"role": "assistant", "content": reply},
             ]
         return [
-            {"role": "system", "content": system_prompt(self.language)},
+            {"role": "system", "content": system_prompt(self.language, self.extra)},
             *past,
             {"role": "user", "content": text},
         ]

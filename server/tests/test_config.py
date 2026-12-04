@@ -29,3 +29,8 @@ def test_allowlist_parsing(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_empty_default() -> None:
     assert load().allowed_hosts == frozenset()
+
+
+def test_voice_fields_are_gone() -> None:
+    for name in ("language", "volume", "tts_voice"):
+        assert name not in Settings.model_fields

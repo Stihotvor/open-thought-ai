@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from .config import Settings, get_settings, model_env
 from .db.check import check_startup
 from .db.settings import DbSettings
+from .db.voice_settings import VoiceSettings, load_voice_settings
 from .endpoints import voice_roles
 from .gateway import router
 from .mcp.config import load_servers
@@ -28,13 +29,15 @@ from .web import mount_web
 log = logging.getLogger(__name__)
 
 
-async def start_reply_source(settings: Settings, stack: AsyncExitStack) -> ReplySource:
+async def start_reply_source(
+    settings: Settings, voice: VoiceSettings, stack: AsyncExitStack
+) -> ReplySource:
     """Echo, or the voice pipeline with its HTTP client. The stack closes the client."""
     if settings.pipeline != "voice":
         return echo
     roles = voice_roles(model_env())
     http = await stack.enter_async_context(make_http_client())
-    return VoicePipeline(ModelClient(roles, http), settings.language, settings.tts_voice)
+    return VoicePipeline(ModelClient(roles, http), voice.language, voice.voice, voice.system_prompt)
 
 
 async def start_mcp_sources(settings: Settings, stack: AsyncExitStack) -> list[McpSource]:
@@ -49,9 +52,8 @@ async def start_mcp_sources(settings: Settings, stack: AsyncExitStack) -> list[M
 
 
 @asynccontextmanager
-async def retention_task() -> AsyncIterator["asyncio.Task[None] | None"]:
+async def retention_task(db_settings: DbSettings) -> AsyncIterator["asyncio.Task[None] | None"]:
     """The retention loop task, only when OTA_DATABASE_URL is set. Cancelled on exit."""
-    db_settings = DbSettings()  # type: ignore[call-arg]
     if db_settings.database_url is None:
         yield None
         return
@@ -66,10 +68,9 @@ async def retention_task() -> AsyncIterator["asyncio.Task[None] | None"]:
 
 @asynccontextmanager
 async def registry_sync_task(
-    settings: Settings, application: FastAPI
+    settings: Settings, db_settings: DbSettings, application: FastAPI
 ) -> AsyncIterator["asyncio.Task[None] | None"]:
     """The registry sync loop, only when OTA_DATABASE_URL is set. Cancelled on exit."""
-    db_settings = DbSettings()  # type: ignore[call-arg]
     if db_settings.database_url is None:
         yield None
         return
@@ -90,12 +91,22 @@ async def registry_sync_task(
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()  # fail at startup on missing or invalid settings
+    db_settings = DbSettings()  # type: ignore[call-arg]
     await asyncio.to_thread(check_startup)
+    voice = await asyncio.to_thread(load_voice_settings, db_settings)
+    application.state.voice_settings = voice
+    log.info(
+        "voice settings: source=%s updated_at=%s language=%s volume=%s",
+        voice.source,
+        voice.updated_at,
+        voice.language,
+        voice.volume,
+    )
     async with AsyncExitStack() as stack:
-        await stack.enter_async_context(retention_task())
-        application.state.reply_source = await start_reply_source(settings, stack)
+        await stack.enter_async_context(retention_task(db_settings))
+        application.state.reply_source = await start_reply_source(settings, voice, stack)
         application.state.mcp_sources = await start_mcp_sources(settings, stack)
-        await stack.enter_async_context(registry_sync_task(settings, application))
+        await stack.enter_async_context(registry_sync_task(settings, db_settings, application))
         yield
 
 

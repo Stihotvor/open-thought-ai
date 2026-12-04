@@ -18,6 +18,7 @@ from starlette.websockets import WebSocketDisconnect
 from ota_server import gateway
 from ota_server import session as session_module
 from ota_server.config import Settings, get_settings
+from ota_server.db.voice_settings import DEFAULT_VOICE_SETTINGS, VoiceSettings
 from ota_server.endpoints import ConfigError
 from ota_server.hub.pending import DeviceResult, PendingClosed
 from ota_server.hub.types import ToolOutcome, ToolSpec
@@ -69,6 +70,63 @@ def connect(client: DeviceClient) -> WebSocketTestSession:
     ws.send_json({"type": "hello", "proto": 1, "fw": "test", "device_id": "test"})
     assert ws.receive_json()["type"] == "hello"
     return ws
+
+
+def hello_frame(client: DeviceClient) -> dict[str, Any]:
+    ws = client.sockets.enter_context(client.websocket_connect("/v1/device", headers=AUTH))
+    ws.send_json({"type": "hello", "proto": 1, "fw": "test", "device_id": "test"})
+    frame: dict[str, Any] = ws.receive_json()
+    return frame
+
+
+def test_hello_and_session_use_the_snapshot(
+    client: DeviceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client.app.state.voice_settings = VoiceSettings("pl", "x", "", 30, "db")
+    seen: list[str] = []
+    real = DeviceSession
+
+    def spy(*args: Any, **kwargs: Any) -> DeviceSession:
+        seen.append(kwargs["language"])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(gateway, "DeviceSession", spy)
+    frame = hello_frame(client)
+    assert (frame["language"], frame["volume"]) == ("pl", 30)
+    assert seen == ["pl"]
+
+
+def test_hello_without_lifespan_uses_defaults() -> None:
+    app = create_app()
+    digest = hashlib.sha256(TOKEN.encode()).hexdigest()
+    settings = Settings(device_id="test", device_token_sha256=digest)
+    app.dependency_overrides[get_settings] = lambda: settings
+    gateway.slot = gateway.SessionSlot()
+    app.state.reply_source = session_module.echo  # set by hand: the lifespan does not run
+    app.state.mcp_sources = []
+    bare = TestClient(app)  # no context manager: the lifespan does not run
+    with bare.websocket_connect("/v1/device", headers=AUTH) as ws:
+        ws.send_json({"type": "hello", "proto": 1, "fw": "test", "device_id": "test"})
+        frame = ws.receive_json()
+    assert frame["language"] == DEFAULT_VOICE_SETTINGS.language
+    assert frame["volume"] == DEFAULT_VOICE_SETTINGS.volume
+
+
+def test_echo_mode_hello_reads_the_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    row = VoiceSettings("pl", "", "", 30, "db")
+    monkeypatch.setattr("ota_server.main.load_voice_settings", lambda _s: row)
+    app = create_app()
+    digest = hashlib.sha256(TOKEN.encode()).hexdigest()
+    settings = Settings(device_id="test", device_token_sha256=digest)
+    app.dependency_overrides[get_settings] = lambda: settings
+    gateway.slot = gateway.SessionSlot()
+    with TestClient(app) as c, c.websocket_connect("/v1/device", headers=AUTH) as ws:
+        ws.send_json({"type": "hello", "proto": 1, "fw": "test", "device_id": "test"})
+        frame = ws.receive_json()
+        assert app.state.reply_source is session_module.echo
+    assert (frame["language"], frame["volume"]) == ("pl", 30)
 
 
 def close_code(ws: WebSocketTestSession) -> int:

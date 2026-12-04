@@ -13,7 +13,7 @@ Items marked **verify** are not confirmed.
 - The args summary (`level 30`) is **spoken**. The screen shows only the face and the text `SAY YES`.
   The `confirm.request` message has `tool` and `timeout_ms`, but no args.
 - Timeout: 10 s after the question ends (`CONFIRM_TIMEOUT_S`).
-- Yes words: `yes` or `yeah` (EN), `tak` (PL), `так` (UK). Only your session language counts (`OTA_LANGUAGE`).
+- Yes words: `yes` or `yeah` (EN), `tak` (PL), `так` (UK). Only your session language counts (the `language` value in the `settings` row).
 
 ## Prerequisites
 - A board with the firmware flashed and set up. See [firmware/README.md](../../firmware/README.md).

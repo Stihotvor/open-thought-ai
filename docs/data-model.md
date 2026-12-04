@@ -80,6 +80,7 @@ erDiagram
   `language CHECK (language IN ('en','pl','uk'))`, `volume 0..100`,
   `retention_days 1..3650 DEFAULT 90`, `memory_retention_days 1..3650 DEFAULT 365`, `speech_cap_s 5..600 DEFAULT 60`.
   New settings arrive by migration.
+- Ignored env vars: the server no longer reads `OTA_LANGUAGE`, `OTA_VOLUME` and `OTA_TTS_VOICE`. Old `.env` files still work, but these values do nothing. `language`, `voice`, `system_prompt` and `volume` come from the `settings` row, read once at startup, so a change to the row needs a restart. The volume default moves from 60 to 50 for installs that never set it. Only the `latency_run` tool keeps `OTA_TTS_VOICE`.
 - `mcp_server.transport CHECK (transport IN ('device','stdio','sse','streamable_http'))`.
   `CHECK ((transport='device') = (url IS NULL))`. Unique partial index: only one `device` row.
 - `secret_headers` = `{ "Header-Name": "MCP_SECRET_<NAME>" }`, `CHECK (jsonb_typeof(secret_headers)='object')`.

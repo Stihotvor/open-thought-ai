@@ -14,8 +14,6 @@ services:
     environment:
       OTA_DEVICE_ID: ${OTA_DEVICE_ID:?set OTA_DEVICE_ID in .env}
       OTA_DEVICE_TOKEN_SHA256: ${OTA_DEVICE_TOKEN_SHA256:?set OTA_DEVICE_TOKEN_SHA256 in .env}
-      OTA_LANGUAGE: ${OTA_LANGUAGE:-en}
-      OTA_VOLUME: ${OTA_VOLUME:-60}
     ports:
       - "${OTA_PORT:-8000}:8000"
     depends_on:

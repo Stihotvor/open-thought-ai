@@ -1,0 +1,18 @@
+{
+  "T1": {
+    "state": "done",
+    "note": "gate ok; bandit warns on main too"
+  },
+  "T2": {
+    "state": "done",
+    "note": "gate ok"
+  },
+  "T3": {
+    "state": "done",
+    "note": "gate ok except bandit nosec warnings on main"
+  },
+  "T4": {
+    "state": "done",
+    "note": "grep gate ok"
+  }
+}
