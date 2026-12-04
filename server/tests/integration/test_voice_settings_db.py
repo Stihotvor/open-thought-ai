@@ -36,6 +36,8 @@ def test_row_drives_hello_and_pipeline_arguments(
     monkeypatch.setenv("OTA_MCP_SERVERS_FILE", "")
     digest = hashlib.sha256(TOKEN.encode()).hexdigest()
     settings = Settings(device_id="test", device_token_sha256=digest, _env_file=None)  # type: ignore[call-arg]
+    monkeypatch.setattr("ota_server.main.get_settings", lambda: settings)
+    monkeypatch.setattr("ota_server.main.DbSettings", lambda: app_instance.app)
     app = create_app(settings)
     app.dependency_overrides[get_settings] = lambda: settings
     gateway.slot = gateway.SessionSlot()
