@@ -32,7 +32,7 @@ DEFAULT_VOICE_SETTINGS = VoiceSettings(language="en", voice="", system_prompt=""
 
 
 class VoiceSettingsError(Exception):
-    """The settings row is missing, unreadable or invalid. The message holds no values."""
+    """The settings row missing, unreadable or invalid. The message holds no values."""
 
 
 def _check(key: str, ok: bool) -> None:
@@ -59,7 +59,7 @@ def _read_row(db_settings: DbSettings) -> Any:
     except Exception as exc:
         raise VoiceSettingsError(f"cannot read settings ({type(exc).__name__})") from None
     if row is None:
-        raise VoiceSettingsError("settings row is missing")
+        raise VoiceSettingsError("settings row missing")
     return row
 
 

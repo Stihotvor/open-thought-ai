@@ -127,7 +127,7 @@ async def test_log_line_has_no_prompt_text(
 @sync
 async def test_missing_row_stops_startup(monkeypatch: pytest.MonkeyPatch) -> None:
     def broken(_s: Any) -> VoiceSettings:
-        raise VoiceSettingsError("settings row is missing")
+        raise VoiceSettingsError("settings row missing")
 
     monkeypatch.setattr(main, "load_voice_settings", broken)
     with pytest.raises(VoiceSettingsError):
