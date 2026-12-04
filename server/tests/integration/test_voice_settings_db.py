@@ -34,9 +34,9 @@ def test_row_drives_hello_and_pipeline_arguments(
     monkeypatch.setattr("ota_server.main.load_voice_settings", lambda _s: voice)
     monkeypatch.setattr("ota_server.main.check_startup", lambda: None)
     monkeypatch.setenv("OTA_MCP_SERVERS_FILE", "")
-    app = create_app()
     digest = hashlib.sha256(TOKEN.encode()).hexdigest()
-    settings = Settings(device_id="test", device_token_sha256=digest)
+    settings = Settings(device_id="test", device_token_sha256=digest, _env_file=None)  # type: ignore[call-arg]
+    app = create_app(settings)
     app.dependency_overrides[get_settings] = lambda: settings
     gateway.slot = gateway.SessionSlot()
     headers = {"Authorization": f"Bearer {TOKEN}"}
