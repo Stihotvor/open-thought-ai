@@ -57,7 +57,7 @@ uvx speaches-cli model download Systran/faster-whisper-small
     http://192.168.1.20:8001/v1/models/speaches-ai/piper-en_US-amy-medium
   ```
 
-  | Language | Model id | `OTA_TTS_VOICE` |
+  | Language | Model id | Voice name (`voice` in the `settings` row; `OTA_TTS_VOICE` for `latency_run`) |
   |---|---|---|
   | EN | `speaches-ai/piper-en_US-amy-medium` | `amy` |
   | PL | `speaches-ai/piper-pl_PL-gosia-medium` | `gosia` |
@@ -88,10 +88,13 @@ For TTS, add these lines (EN voice shown). STT and TTS share one endpoint and ke
 OTA_TTS_BASE_URL=http://192.168.1.20:8001/v1
 OTA_TTS_KEY=<key>
 OTA_TTS_MODEL=speaches-ai/piper-en_US-amy-medium
-OTA_TTS_VOICE=amy
 OTA_TTS_RATE=5
 OTA_TTS_BURST=2
 ```
+
+The server does not read `OTA_TTS_VOICE`. It takes the voice from the `voice` column of the
+`settings` row (restart the server after a change). Only the `latency_run` tool reads
+`OTA_TTS_VOICE` (see [latency-run.md](latency-run.md)).
 
 Chat can stay on Mistral (the default endpoint).
 
