@@ -3,16 +3,21 @@
 Skipped without OTA_TEST_DATABASE_URL.
 """
 
+import logging
+import threading
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from pg_support import AppInstance
 from sqlalchemy import Connection, Engine, text
-from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.exc import IntegrityError, ProgrammingError
 
 from ota_server.db.audit_retention import run_audit_retention
 from ota_server.db.engine import connect
 from ota_server.db.migrate import migrate
 from ota_server.db.names import schema_name
-from ota_server.db.retention import RetentionResult
+from ota_server.db.retention import RetentionResult, run_retention
 from ota_server.db.settings import DbSettings
 
 PURGE = "SELECT {schema}.purge_admin_audit(500, false)"
@@ -244,3 +249,195 @@ def test_downgrade_then_upgrade(settings: DbSettings, admin_engine: Engine) -> N
     migrate(settings)
     assert _scalar(admin_engine, fn_sql) is True
     assert _scalar(admin_engine, col_sql) == 1
+
+
+# --- QA cases ---
+
+
+def _owner_scalar(app_instance: AppInstance, sql: str) -> object:
+    conn = connect(app_instance.owner)
+    try:
+        return conn.execute(text(sql)).scalar_one()
+    finally:
+        conn.close()
+
+
+def _set_days(app_instance: AppInstance, days: int) -> None:
+    owner_exec(
+        app_instance, f"UPDATE {app_instance.schema}.settings SET audit_retention_days = {days}"
+    )
+
+
+def _seed_conversations(app_instance: AppInstance, n: int, age_days: int) -> None:
+    owner_exec(
+        app_instance,
+        f"INSERT INTO {app_instance.schema}.conversation (started_at, ended_at) "
+        f"SELECT now() - interval '{age_days} days', now() - interval '{age_days} days' "
+        f"FROM generate_series(1, {n})",
+    )
+
+
+def _old_count(app_instance: AppInstance, days: int) -> int:
+    sql = (
+        f"SELECT count(*) FROM {app_instance.schema}.admin_audit "
+        f"WHERE ts < now() - make_interval(days => {days})"
+    )
+    return int(str(_owner_scalar(app_instance, sql)))
+
+
+def test_qa001_old_rows_deleted_through_the_run(app_instance: AppInstance) -> None:
+    seed_audit(app_instance, 40, 400)
+    seed_audit(app_instance, 60, 10)
+    assert run_audit_retention(app_instance.app) == RetentionResult("ok", 40)
+    assert _old_count(app_instance, 365) == 0
+    assert count_rows(app_instance) == 60
+
+
+def test_qa006_empty_table(app_instance: AppInstance) -> None:
+    assert run_audit_retention(app_instance.app) == RetentionResult("ok", 0)
+
+
+def test_qa010_setting_changed_between_runs(app_instance: AppInstance) -> None:
+    seed_audit(app_instance, 10, 100)
+    assert run_audit_retention(app_instance.app) == RetentionResult("ok", 0)
+    _set_days(app_instance, 90)
+    assert run_audit_retention(app_instance.app) == RetentionResult("ok", 10)
+    assert count_rows(app_instance) == 0
+
+
+def test_qa011_settings_row_missing(
+    app_instance: AppInstance, caplog: pytest.LogCaptureFixture
+) -> None:
+    seed_audit(app_instance, 10, 400)
+    owner_exec(app_instance, f"DELETE FROM {app_instance.schema}.settings")
+    with caplog.at_level(logging.WARNING):
+        result = run_audit_retention(app_instance.app)
+    assert result == RetentionResult("skipped", 0)
+    assert any(r.levelno == logging.WARNING for r in caplog.records)
+    assert count_rows(app_instance) == 10
+
+
+def test_qa012_order_by_time_not_id(app_instance: AppInstance) -> None:
+    seed_audit(app_instance, 1, 5)  # id 1, newer
+    seed_audit(app_instance, 1, 400)  # id 2, older
+    assert run_audit_retention(app_instance.app) == RetentionResult("ok", 1)
+    ids = _owner_scalar(
+        app_instance, f"SELECT array_agg(id) FROM {app_instance.schema}.admin_audit"
+    )
+    first = _owner_scalar(app_instance, f"SELECT min(id) FROM {app_instance.schema}.admin_audit")
+    assert ids == [first]
+    assert _owner_scalar(
+        app_instance,
+        f"SELECT ts > now() - interval '6 days' FROM {app_instance.schema}.admin_audit",
+    )
+
+
+def test_qa013_two_concurrent_runs(app_instance: AppInstance) -> None:
+    seed_audit(app_instance, 1500, 400)
+    barrier = threading.Barrier(2)
+
+    def worker() -> RetentionResult:
+        barrier.wait()
+        return run_audit_retention(app_instance.app)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = [f.result() for f in [pool.submit(worker), pool.submit(worker)]]
+    assert all(r.status in ("ok", "busy") for r in results)
+    sweep = run_audit_retention(app_instance.app)  # picks up what a busy run left
+    assert sweep.status == "ok"
+    assert sum(r.deleted for r in results) + sweep.deleted == 1500
+    assert count_rows(app_instance) == 0
+
+
+def test_qa015_crafted_batch_arguments(app_instance: AppInstance) -> None:
+    seed_audit(app_instance, 5, 100)
+    seed_audit(app_instance, 1200, 400)
+    deleted: list[int] = []
+    conn = connect(app_instance.app)
+    try:
+        for batch in (0, -5, 100000):
+            sql = f"SELECT {app_instance.schema}.purge_admin_audit({batch}, false)"
+            deleted.append(int(conn.execute(text(sql)).scalar_one()))
+            conn.commit()
+    finally:
+        conn.close()
+    assert all(d <= 500 for d in deleted)
+    assert (
+        _owner_scalar(
+            app_instance,
+            f"SELECT count(*) FROM {app_instance.schema}.admin_audit "
+            "WHERE ts > now() - interval '101 days'",
+        )
+        == 5
+    )
+    assert count_rows(app_instance) == 1205 - sum(deleted)
+
+
+def test_qa016_conversation_and_audit_phases(app_instance: AppInstance) -> None:
+    _seed_conversations(app_instance, 30, 400)
+    seed_audit(app_instance, 30, 400)
+    assert run_retention(app_instance.app) == RetentionResult("ok", 30)
+    assert run_audit_retention(app_instance.app) == RetentionResult("ok", 30)
+
+
+def test_qa020_migration_without_app_role(settings: DbSettings, admin_engine: Engine) -> None:
+    migrate(settings)
+    schema = schema_name(settings.device_id)
+    sql = f"SELECT count(*) FROM pg_roles WHERE rolname = '{schema}_app'"
+    assert _scalar(admin_engine, sql) == 0
+    fn = f"to_regprocedure('\"{schema}\".purge_admin_audit(integer,boolean)') IS NOT NULL"
+    assert _scalar(admin_engine, f"SELECT {fn}") is True
+
+
+def test_qa023_setting_range(app_instance: AppInstance) -> None:
+    for bad in (29, 3651):
+        with pytest.raises(IntegrityError):
+            _set_days(app_instance, bad)
+    for good in (30, 3650):
+        _set_days(app_instance, good)
+        assert (
+            _owner_scalar(
+                app_instance, f"SELECT audit_retention_days FROM {app_instance.schema}.settings"
+            )
+            == good
+        )
+
+
+def test_qa024_default_is_365(app_instance: AppInstance) -> None:
+    assert (
+        _owner_scalar(
+            app_instance, f"SELECT audit_retention_days FROM {app_instance.schema}.settings"
+        )
+        == 365
+    )
+
+
+def test_qa031_other_role_cannot_execute(
+    app_instance: AppInstance,
+    role_url: Callable[[str, str], str],
+    temp_role: Callable[[str], tuple[str, str]],
+) -> None:
+    name, password = temp_role("NOSUPERUSER")
+    url = role_url(name, password)
+    other = DbSettings(device_id=app_instance.app.device_id, database_url=url)  # type: ignore[arg-type]
+    conn = connect(other)
+    try:
+        assert _refused(conn, PURGE.format(schema=app_instance.schema))
+    finally:
+        conn.close()
+
+
+def test_qa021_function_dropped(
+    app_instance: AppInstance, caplog: pytest.LogCaptureFixture
+) -> None:
+    _seed_conversations(app_instance, 20, 400)
+    seed_audit(app_instance, 5, 400)
+    owner_exec(
+        app_instance, f"DROP FUNCTION {app_instance.schema}.purge_admin_audit(integer, boolean)"
+    )
+    conversations = run_retention(app_instance.app)
+    with caplog.at_level(logging.ERROR):
+        audit = run_audit_retention(app_instance.app)
+    assert conversations == RetentionResult("ok", 20)
+    assert audit.status == "failed"
+    assert any("ProgrammingError" in r.getMessage() for r in caplog.records)
