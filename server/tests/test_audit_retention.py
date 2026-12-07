@@ -39,12 +39,14 @@ class AuditFakeConnection:
         days: int | None = 365,
         error: Exception | None = None,
         dry: int = 0,
+        previous: int | None = None,
     ) -> None:
         self.returns = list(returns or [])
         self.always = always
         self.days = days
         self.error = error
         self.dry = dry
+        self.previous = previous
         self.statements: list[str] = []
         self.params: list[dict[str, Any]] = []
         self.commits = 0
@@ -57,6 +59,8 @@ class AuditFakeConnection:
         self.params.append(params or {})
         if "audit_retention_days" in sql:
             return Result(self.days)
+        if "event = 'audit_purge'" in sql:
+            return Result(self.previous)
         if "pg_try_advisory_xact_lock" in sql:
             return Result(True)
         if "purge_admin_audit(:batch, true)" in sql:
@@ -166,3 +170,24 @@ def test_finish_line_has_phase_audit(caplog: Any) -> None:
     with caplog.at_level(logging.INFO):
         run(AuditFakeConnection(returns=[3]))
     assert "retention finished: phase=audit status=ok deleted=3" in caplog.text
+
+
+def test_warns_when_effective_days_differ_from_the_last_purge(caplog: Any) -> None:
+    fake = AuditFakeConnection(returns=[0], days=30, previous=365)
+    with caplog.at_level(logging.WARNING):
+        run(fake)
+    assert "retention days changed since the last purge: 365 -> 30" in caplog.text
+
+
+def test_no_warning_when_days_are_the_same_or_no_previous_purge(caplog: Any) -> None:
+    with caplog.at_level(logging.WARNING):
+        run(AuditFakeConnection(returns=[0], days=365, previous=365))
+        run(AuditFakeConnection(returns=[0], days=30, previous=None))
+        run(AuditFakeConnection(returns=[0], days=5, previous=30))  # the floor makes 5 into 30
+    assert "changed since" not in caplog.text
+
+
+def test_dry_run_does_not_read_the_previous_purge() -> None:
+    fake = AuditFakeConnection(dry=1, days=30, previous=365)
+    run(fake, dry_run=True)
+    assert fake.count("event = 'audit_purge'") == 0

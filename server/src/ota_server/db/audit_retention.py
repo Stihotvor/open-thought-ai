@@ -26,6 +26,10 @@ log = logging.getLogger(__name__)
 AUDIT_LOCK_SUFFIX = ":audit-retention"
 MAX_BATCHES = 200
 SETTINGS_SQL = "SELECT audit_retention_days FROM settings"
+PREVIOUS_SQL = (
+    "SELECT (detail->>'effective_days')::integer FROM admin_audit "
+    "WHERE event = 'audit_purge' ORDER BY id DESC LIMIT 1"
+)
 PURGE_SQL = "SELECT purge_admin_audit(:batch, false)"
 DRY_SQL = "SELECT purge_admin_audit(:batch, true)"
 LABEL = "retention phase=audit"
@@ -43,16 +47,31 @@ def _count(result: object) -> int:
     return int(result.scalar() or 0)  # type: ignore[attr-defined]
 
 
+def _warn_on_change(connection: Connection, days: int) -> None:
+    """Warn when the effective days differ from the days of the last purge (a lowered setting)."""
+    previous = connection.execute(text(PREVIOUS_SQL)).scalar()
+    effective = max(days, 30)
+    if previous is not None and int(previous) != effective:
+        log.warning(
+            "%s retention days changed since the last purge: %d -> %d",
+            LABEL,
+            int(previous),
+            effective,
+        )
+
+
 def _run(
     connection: Connection, settings: DbSettings, dry_run: bool, batch: int
 ) -> RetentionResult:
     try:
-        if connection.execute(text(SETTINGS_SQL)).scalar() is None:
+        days = connection.execute(text(SETTINGS_SQL)).scalar()
+        if days is None:
             log.warning("%s skipped: no settings row", LABEL)
             return RetentionResult("skipped", 0)
         if dry_run:
             count = connection.execute(text(DRY_SQL), {"batch": batch}).scalar()
             return RetentionResult("ok", int(count or 0))
+        _warn_on_change(connection, int(days))
         connection.rollback()  # end the read transaction: the lock opens each batch
     except Exception as exc:
         return fail(connection, exc, 0, LABEL, _hint)
