@@ -311,7 +311,7 @@ def test_revoke_audit_writes_when_table_exists() -> None:
         **{"to_regclass": "ota_kitchen.admin_audit", "has_table_privilege": False}
     )
     run(conn)
-    revoke = conn.index("REVOKE UPDATE, DELETE, TRUNCATE ON")
+    revoke = conn.index("REVOKE UPDATE, DELETE, TRUNCATE, TRIGGER ON")
     assert "admin_audit" in conn.events[revoke]
     step = conn.index("ALTER ROLE")
     ddl_between = [e for e in conn.events[revoke + 1 : step] if e.startswith("ddl: ")]
@@ -331,7 +331,7 @@ def test_setup_error_when_delete_still_granted() -> None:
         run(conn)
 
 
-@pytest.mark.parametrize("privilege", ["UPDATE", "TRUNCATE"])
+@pytest.mark.parametrize("privilege", ["UPDATE", "TRUNCATE", "TRIGGER"])
 def test_setup_error_when_other_write_privilege_still_granted(privilege: str) -> None:
     conn = FakeConnection(
         **{
