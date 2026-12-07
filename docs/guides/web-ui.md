@@ -74,3 +74,10 @@ Warning: do not trust other containers on the same Docker host. Docker masquerad
 ## Do not put the pages behind a proxy
 The guard trusts only the address of the TCP peer. A reverse proxy or a tunnel on the same host makes every remote client look like 127.0.0.1. The login is the second check, but keep the proxy off anyway.
 Start the server with `--no-proxy-headers` when you run `uvicorn` yourself. The Docker image already does this.
+
+## Audit retention
+The server deletes old `admin_audit` rows once a day, after the conversation phase.
+There is no UI for it. The owner sets `audit_retention_days` in SQL. The default is 365. The range is 30..3650.
+The SQL function `purge_admin_audit` does the delete. It never removes a row younger than 30 days.
+`ota-retention --dry-run` counts the audit rows that would go and deletes nothing.
+Login failure floods are not capped. A rate limit is a follow-up.

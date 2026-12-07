@@ -53,6 +53,7 @@ erDiagram
     int retention_days
     int memory_retention_days
     int speech_cap_s
+    int audit_retention_days
     timestamptz updated_at }
   mcp_server { uuid id PK
     text name UK
@@ -78,7 +79,7 @@ erDiagram
 - `conversation`: `CHECK (ended_at IS NULL OR ended_at >= started_at)`.
 - `settings`: single row, `id boolean PRIMARY KEY DEFAULT true CHECK (id)`.
   `language CHECK (language IN ('en','pl','uk'))`, `volume 0..100`,
-  `retention_days 1..3650 DEFAULT 90`, `memory_retention_days 1..3650 DEFAULT 365`, `speech_cap_s 5..600 DEFAULT 60`.
+  `retention_days 1..3650 DEFAULT 90`, `memory_retention_days 1..3650 DEFAULT 365`, `speech_cap_s 5..600 DEFAULT 60`, `audit_retention_days 30..3650 DEFAULT 365` (migration 0004).
   New settings arrive by migration.
 - Ignored env vars: the server no longer reads `OTA_LANGUAGE`, `OTA_VOLUME` and `OTA_TTS_VOICE`. Old `.env` files still work, but these values do nothing. `language`, `voice`, `system_prompt` and `volume` come from the `settings` row, read once at startup, so a change to the row needs a restart. The volume default moves from 60 to 50 for installs that never set it. Only the `latency_run` tool keeps `OTA_TTS_VOICE`.
 - `mcp_server.transport CHECK (transport IN ('device','stdio','sse','streamable_http'))`.
@@ -87,7 +88,7 @@ erDiagram
   Values must be env names with the `MCP_SECRET_` prefix. Secret values never enter Postgres.
 - `tool`: unique `(mcp_server_id, name)`. New tools: `enabled=false`, `confirm=true`. `schema_hash` change → `enabled=false`, re-approval in UI.
 - Indexes: `turn (conversation_id, id)`, `conversation (coalesce(ended_at, started_at), id)` named `ix_conversation_last_activity_id` (migration 0002 replaced `ix_conversation_last_activity`). A failed concurrent build leaves an INVALID index: check `pg_index.indisvalid` and drop it before a retry.
-- `admin_audit` (migration 0003): `id bigserial`, `ts timestamptz`, `event` (CHECK in `login_ok`, `login_failed`, `lockout`, `logout`, `reauth_ok`, `reauth_failed`, `csrf_rejected`), `client_ip inet`, `detail jsonb` (keys `reason`, `locked_for` only). The app role has INSERT and SELECT only: the migration revokes UPDATE, DELETE and TRUNCATE. No retention rule yet (follow-up).
+- `admin_audit` (migration 0003): `id bigserial`, `ts timestamptz`, `event` (CHECK in `login_ok`, `login_failed`, `lockout`, `logout`, `reauth_ok`, `reauth_failed`, `csrf_rejected`), `client_ip inet`, `detail jsonb` (keys `reason`, `locked_for` only). The app role has INSERT and SELECT only: the migration revokes UPDATE, DELETE and TRUNCATE. Retention: the function `purge_admin_audit(batch, dry_run)` (migration 0004, SECURITY DEFINER, owned by the owner role) deletes rows older than `audit_retention_days`, never younger than 30 days, in batches of at most 500. The `ota-retention` call runs it after the conversation phase. The app role may only EXECUTE it.
 
 ## Retention and deletion
 - Daily job deletes **whole conversations** where `coalesce(ended_at, started_at) < now() - retention_days`, in batches of 500. Turns go by cascade.
@@ -96,6 +97,8 @@ erDiagram
   - A conversation with `ended_at` null uses `started_at` for its age.
   - Each batch is one transaction of at most 500 rows. It starts with a transaction-level advisory lock (`pg_try_advisory_xact_lock`). A busy lock ends the run with `busy`.
   - The batch picks rows with `FOR UPDATE SKIP LOCKED`. A row locked by another transaction stays for the next run.
+- Audit phase: after the conversation phase, the job calls `purge_admin_audit` for `admin_audit`. The 30 day floor holds whatever the setting says. One run does at most 200 batches. `ota-retention --dry-run` counts the rows and deletes nothing.
+- Accepted risk: the app role can UPDATE `settings`, so a thief can lower `audit_retention_days` to 30 and call the function. Rows older than 30 days then go. Rows younger than 30 days stay. Option (b2) in `docs/design/audit-retention/decision.md` removes this risk.
 - Qdrant purge (points with `created_at < now() - memory_retention_days`, payload index on `created_at`): **deferred**. The job does not touch Qdrant yet.
 - `source_turn_id` in Qdrant payload is display-only; it may point to a deleted turn.
 - UI action "Forget everything": truncates history tables and deletes the collection, after the admin password.
