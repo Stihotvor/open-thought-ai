@@ -36,8 +36,7 @@ async def retention_loop(
         except Exception as exc:
             log.error("retention run crashed (%s)", type(exc).__name__)
         try:
-            audit = await asyncio.to_thread(run_audit_retention, settings)
-            log.info("audit retention run: status=%s deleted=%d", audit.status, audit.deleted)
+            await asyncio.to_thread(run_audit_retention, settings)
         except Exception as exc:
             log.error("audit retention run crashed (%s)", type(exc).__name__)
         await sleep(interval)

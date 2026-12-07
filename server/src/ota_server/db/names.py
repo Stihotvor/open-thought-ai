@@ -28,6 +28,11 @@ def owner_role(device_id: str) -> sql.Identifier:
     return sql.Identifier(schema_name(device_id) + "_owner")
 
 
+def app_role_name(device_id: str) -> str:
+    """The app role name ota_<device_id>_app as plain text."""
+    return schema_name(device_id) + "_app"
+
+
 def app_role(device_id: str) -> sql.Identifier:
     """The app role ota_<device_id>_app as a quoted identifier."""
-    return sql.Identifier(schema_name(device_id) + "_app")
+    return sql.Identifier(app_role_name(device_id))
