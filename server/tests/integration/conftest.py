@@ -155,6 +155,7 @@ def app_instance(
         migrate(DbSettings(device_id=device_id, database_url=owner_url))  # type: ignore[arg-type]
         app_url = role_url(f"ota_{device_id}_app", app_pw)
         app = DbSettings(device_id=device_id, database_url=app_url)  # type: ignore[arg-type]
-        yield AppInstance(app, quoted_schema_name(device_id).as_string())
+        owner = DbSettings(device_id=device_id, database_url=owner_url)  # type: ignore[arg-type]
+        yield AppInstance(app, quoted_schema_name(device_id).as_string(), owner, cfg)
     finally:
         _drop_roles(admin_engine, device_id)
