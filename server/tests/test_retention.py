@@ -7,7 +7,15 @@ from psycopg.errors import QueryCanceled
 from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from ota_server.db.lock import LOCK_APP_KEY
-from ota_server.db.retention import RetentionResult, run_retention
+from ota_server.db.retention import (
+    AGE,
+    COUNT_SQL,
+    DELETE_SQL,
+    LOCK_SUFFIX,
+    RetentionResult,
+    _delete_batches,
+    run_retention,
+)
 from ota_server.db.settings import DbSettings
 
 URL = "postgresql+psycopg://user:s3cretpw@db.example:5432/ota"
@@ -259,3 +267,34 @@ def test_one_summary_line_per_run(caplog: Any) -> None:
     lines = [r.getMessage() for r in caplog.records if "retention" in r.getMessage()]
     assert len(lines) == 1
     assert "ok" in lines[0] and "3" in lines[0]
+
+
+def test_batch_is_clamped_to_1_500() -> None:
+    low = FakeConnection(old=2)
+    run(low, batch=0)
+    assert low.deletes[0] == 1
+    high = FakeConnection(old=1)
+    run(high, batch=900)
+    assert high.deletes == [500]
+
+
+def test_max_batches_caps_the_loop() -> None:
+    fake = FakeConnection(old=5000)
+    result = _delete_batches(
+        fake,  # type: ignore[arg-type]
+        "ota_dev",
+        sql=DELETE_SQL,
+        params={"cutoff": CUTOFF},
+        read_count=lambda r: r.rowcount,
+        suffix=LOCK_SUFFIX,
+        label="retention",
+        batch=500,
+        max_batches=2,
+    )
+    assert result == RetentionResult("ok", 1000)
+
+
+def test_age_expression_is_in_both_statements() -> None:
+    assert AGE == "coalesce(ended_at, started_at)"
+    assert AGE in DELETE_SQL
+    assert AGE in COUNT_SQL

@@ -304,3 +304,40 @@ def test_work_transaction_sets_local_timeouts() -> None:
     stmt = conn.index("SET LOCAL statement_timeout = '5min'")
     assert first_commit < lock < conn.index("rolcanlogin")
     assert first_commit < stmt < conn.index("rolcanlogin")
+
+
+def test_revoke_audit_writes_when_table_exists() -> None:
+    conn = FakeConnection(
+        **{"to_regclass": "ota_kitchen.admin_audit", "has_table_privilege": False}
+    )
+    run(conn)
+    revoke = conn.index("REVOKE UPDATE, DELETE, TRUNCATE ON")
+    assert "admin_audit" in conn.events[revoke]
+    step = conn.index("ALTER ROLE")
+    ddl_between = [e for e in conn.events[revoke + 1 : step] if e.startswith("ddl: ")]
+    assert ddl_between == []
+    assert revoke > conn.index("GRANT CONNECT ON DATABASE")
+
+
+def test_no_revoke_when_table_missing() -> None:
+    conn = FakeConnection()
+    run(conn)
+    assert not any("admin_audit" in e for e in conn.events)
+
+
+def test_setup_error_when_delete_still_granted() -> None:
+    conn = FakeConnection(**{"to_regclass": "ota_kitchen.admin_audit", "has_table_privilege": True})
+    with pytest.raises(SetupError, match="may still delete"):
+        run(conn)
+
+
+@pytest.mark.parametrize("privilege", ["UPDATE", "TRUNCATE"])
+def test_setup_error_when_other_write_privilege_still_granted(privilege: str) -> None:
+    conn = FakeConnection(
+        **{
+            "to_regclass": "ota_kitchen.admin_audit",
+            f"has_table_privilege(:r, :t, '{privilege}')": True,
+        }
+    )
+    with pytest.raises(SetupError, match=f"may still {privilege.lower()}"):
+        run(conn)

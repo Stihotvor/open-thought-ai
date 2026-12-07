@@ -40,6 +40,18 @@ class Harness:
             await loop_module.retention_loop(SETTINGS, sleep=self.sleep)
 
 
+@pytest.fixture(autouse=True)
+def audit_calls(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    calls: list[Any] = []
+
+    def fake(settings: DbSettings) -> RetentionResult:
+        calls.append(settings)
+        return RetentionResult("ok", 0)
+
+    monkeypatch.setattr(loop_module, "run_audit_retention", fake)
+    return calls
+
+
 def patch_run(monkeypatch: pytest.MonkeyPatch, h: Harness, effects: list[Any]) -> list[Any]:
     calls: list[Any] = []
 
@@ -69,7 +81,7 @@ def test_first_run_after_60_seconds_through_a_thread(monkeypatch: pytest.MonkeyP
     asyncio.run(h.run())
     assert h.sleeps[0] == 60.0
     assert h.events[:2] == ["sleep", "run"]
-    assert calls == [SETTINGS] and len(threads) == 1
+    assert calls == [SETTINGS] and len(threads) == 2
 
 
 def test_then_every_24_hours(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -95,6 +107,51 @@ def test_cancel_passes_through(monkeypatch: pytest.MonkeyPatch) -> None:
     patch_run(monkeypatch, h, [asyncio.CancelledError()])
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(loop_module.retention_loop(SETTINGS, sleep=h.sleep))
+
+
+def test_audit_phase_runs_after_the_conversation_phase(monkeypatch: pytest.MonkeyPatch) -> None:
+    h = Harness(cycles=1)
+    patch_run(monkeypatch, h, [RetentionResult("ok", 3)])
+
+    def audit(settings: DbSettings) -> RetentionResult:
+        h.events.append("audit")
+        return RetentionResult("ok", 1)
+
+    monkeypatch.setattr(loop_module, "run_audit_retention", audit)
+    asyncio.run(h.run())
+    assert h.events[:3] == ["sleep", "run", "audit"]
+
+
+def test_audit_phase_runs_when_the_conversation_phase_crashes(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    audit_calls: list[Any],
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    h = Harness(cycles=1)
+    patch_run(monkeypatch, h, [RuntimeError("secret text")])
+    asyncio.run(h.run())
+    assert audit_calls == [SETTINGS]
+    assert "retention run crashed (RuntimeError)" in caplog.text
+    assert "secret text" not in caplog.text
+
+
+def test_conversation_phase_result_is_logged_when_audit_crashes(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    h = Harness(cycles=1)
+    patch_run(monkeypatch, h, [RetentionResult("ok", 3)])
+
+    def boom(settings: DbSettings) -> RetentionResult:
+        raise RuntimeError("secret text")
+
+    monkeypatch.setattr(loop_module, "run_audit_retention", boom)
+    asyncio.run(h.run())
+    assert "retention run: status=ok deleted=3" in caplog.text
+    assert "audit retention run crashed (RuntimeError)" in caplog.text
+    assert "secret text" not in caplog.text
+    assert h.sleeps == [60.0, 86400.0]
 
 
 @pytest.fixture

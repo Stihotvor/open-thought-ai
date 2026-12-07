@@ -8,6 +8,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 
+from ota_server.db.audit_retention import run_audit_retention
 from ota_server.db.retention import run_retention
 from ota_server.db.settings import DbSettings
 
@@ -34,4 +35,9 @@ async def retention_loop(
             log.info("retention run: status=%s deleted=%d", result.status, result.deleted)
         except Exception as exc:
             log.error("retention run crashed (%s)", type(exc).__name__)
+        try:
+            audit = await asyncio.to_thread(run_audit_retention, settings)
+            log.info("audit retention run: status=%s deleted=%d", audit.status, audit.deleted)
+        except Exception as exc:
+            log.error("audit retention run crashed (%s)", type(exc).__name__)
         await sleep(interval)

@@ -1,13 +1,15 @@
-"""ota-retention: delete conversations older than the retention period.
+"""ota-retention: delete old conversations, then old admin_audit rows.
 
---dry-run only counts. Exit 0 for ok, skipped and busy. Exit 1 for failed or a missing
-OTA_DATABASE_URL. Output never holds the database URL or any conversation text.
+Both phases run, the audit phase even when the conversation phase failed. --dry-run only
+counts. Exit 0 when both are ok, skipped or busy. Exit 1 when either failed or when
+OTA_DATABASE_URL is missing. Output never holds the database URL or any conversation text.
 """
 
 import argparse
 import sys
 from collections.abc import Callable, Sequence
 
+from ota_server.db.audit_retention import run_audit_retention
 from ota_server.db.retention import run_retention
 from ota_server.db.settings import DbSettings
 
@@ -15,7 +17,9 @@ from ota_server.db.settings import DbSettings
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ota-retention", description=__doc__)
     parser.add_argument(
-        "--dry-run", action="store_true", help="count the old conversations, delete nothing"
+        "--dry-run",
+        action="store_true",
+        help="count the old conversations and audit rows, delete nothing",
     )
     return parser
 
@@ -40,4 +44,6 @@ def main(
     result = run_retention(settings, dry_run=args.dry_run)
     label = "would delete" if args.dry_run else "deleted"
     print(f"retention {result.status}: {label} {result.deleted}")
-    return 1 if result.status == "failed" else 0
+    audit = run_audit_retention(settings, dry_run=args.dry_run)
+    print(f"audit retention {audit.status}: {label} {audit.deleted}")
+    return 1 if "failed" in (result.status, audit.status) else 0
