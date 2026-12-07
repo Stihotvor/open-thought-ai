@@ -31,10 +31,21 @@ class FakeRun:
         return self.result
 
 
-def patch(monkeypatch: pytest.MonkeyPatch, status: str, deleted: int = 7) -> FakeRun:
+def patch_both(
+    monkeypatch: pytest.MonkeyPatch,
+    status: str,
+    deleted: int = 7,
+    audit: RetentionResult | None = None,
+) -> tuple[FakeRun, FakeRun]:
     fake = FakeRun(RetentionResult(status, deleted))
+    audit_fake = FakeRun(audit or RetentionResult("ok", 0))
     monkeypatch.setattr(retention_cli, "run_retention", fake)
-    return fake
+    monkeypatch.setattr(retention_cli, "run_audit_retention", audit_fake)
+    return fake, audit_fake
+
+
+def patch(monkeypatch: pytest.MonkeyPatch, status: str, deleted: int = 7) -> FakeRun:
+    return patch_both(monkeypatch, status, deleted)[0]
 
 
 @pytest.mark.parametrize(
@@ -102,3 +113,42 @@ def test_settings_failure_exits_1(
     assert main([], load=bad) == 1
     out = capsys.readouterr()
     assert "s3cretpw" not in out.out + out.err
+
+
+def test_audit_line_follows_the_conversation_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    patch_both(monkeypatch, "ok", 7, RetentionResult("ok", 3))
+    assert main([], load=load) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "retention ok: deleted 7",
+        "audit retention ok: deleted 3",
+    ]
+
+
+def test_audit_runs_when_the_conversation_phase_failed(monkeypatch: pytest.MonkeyPatch) -> None:
+    _, audit = patch_both(monkeypatch, "failed")
+    assert main([], load=load) == 1
+    assert audit.calls == [False]
+
+
+def test_exit_1_when_the_audit_phase_failed(monkeypatch: pytest.MonkeyPatch) -> None:
+    patch_both(monkeypatch, "ok", 7, RetentionResult("failed", 0))
+    assert main([], load=load) == 1
+
+
+def test_dry_run_reaches_both_phases(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake, audit = patch_both(monkeypatch, "ok", 7, RetentionResult("ok", 3))
+    assert main(["--dry-run"], load=load) == 0
+    assert fake.calls == [True] and audit.calls == [True]
+    assert "audit retention ok: would delete 3" in capsys.readouterr().out
+
+
+def test_conversation_line_is_unchanged(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    patch_both(monkeypatch, "skipped", 0)
+    main([], load=load)
+    assert capsys.readouterr().out.splitlines()[0] == "retention skipped: deleted 0"
