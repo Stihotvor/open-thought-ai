@@ -21,7 +21,7 @@ from ota_server.db.lock import (
     acquire_lock,
     release_lock,
 )
-from ota_server.db.names import app_role, owner_role, quoted_schema_name, schema_name
+from ota_server.db.names import app_role, app_role_name, owner_role, quoted_schema_name, schema_name
 from ota_server.db.setup_settings import SetupSettings
 
 ROLE_FLAGS = "LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT"
@@ -220,7 +220,7 @@ def _revoke_audit_writes(connection: Connection, device_id: str, app: sql.Identi
     _ddl(connection, sql.SQL(statement).format(s=quoted_schema_name(device_id), a=app))
     for privilege in ("DELETE", "UPDATE", "TRUNCATE"):
         query = f"SELECT has_table_privilege(:r, :t, '{privilege}')"
-        if _scalar(connection, query, r=f"{schema_name(device_id)}_app", t=qualified):
+        if _scalar(connection, query, r=app_role_name(device_id), t=qualified):
             raise SetupError(f"the app role may still {privilege.lower()} admin_audit")
 
 

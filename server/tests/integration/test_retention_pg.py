@@ -17,6 +17,7 @@ from pydantic import SecretStr
 from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.pool import NullPool
 
+from ota_server.db.batch_loop import LOCK_SQL
 from ota_server.db.lock import LOCK_APP_KEY
 from ota_server.db.migrate import migrate
 from ota_server.db.names import quoted_schema_name, schema_name
@@ -24,7 +25,6 @@ from ota_server.db.retention import (
     AGE,
     CUTOFF_SQL,
     DELETE_SQL,
-    LOCK_SQL,
     LOCK_SUFFIX,
     OLD,
     RetentionResult,

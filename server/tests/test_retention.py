@@ -6,6 +6,7 @@ from typing import Any
 from psycopg.errors import QueryCanceled
 from sqlalchemy.exc import OperationalError, ProgrammingError
 
+from ota_server.db.batch_loop import delete_batches
 from ota_server.db.lock import LOCK_APP_KEY
 from ota_server.db.retention import (
     AGE,
@@ -13,7 +14,6 @@ from ota_server.db.retention import (
     DELETE_SQL,
     LOCK_SUFFIX,
     RetentionResult,
-    _delete_batches,
     run_retention,
 )
 from ota_server.db.settings import DbSettings
@@ -280,7 +280,7 @@ def test_batch_is_clamped_to_1_500() -> None:
 
 def test_max_batches_caps_the_loop() -> None:
     fake = FakeConnection(old=5000)
-    result = _delete_batches(
+    result = delete_batches(
         fake,  # type: ignore[arg-type]
         "ota_dev",
         sql=DELETE_SQL,

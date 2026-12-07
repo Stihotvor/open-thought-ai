@@ -7,16 +7,18 @@ call. Own advisory lock, at most MAX_BATCHES batches per run. Logs counts only.
 import logging
 
 from sqlalchemy import Connection, text
+from sqlalchemy.exc import ProgrammingError
 
-from ota_server.db.engine import connect as _connect
-from ota_server.db.names import schema_name
-from ota_server.db.retention import (
-    DEFAULT_BATCH,
+from ota_server.db.batch_loop import (
+    MAX_BATCH,
     Connect,
     RetentionResult,
-    _delete_batches,
-    _fail,
+    clamp_batch,
+    delete_batches,
+    fail,
 )
+from ota_server.db.engine import connect as _connect
+from ota_server.db.names import schema_name
 from ota_server.db.settings import DbSettings
 
 log = logging.getLogger(__name__)
@@ -27,6 +29,14 @@ SETTINGS_SQL = "SELECT audit_retention_days FROM settings"
 PURGE_SQL = "SELECT purge_admin_audit(:batch, false)"
 DRY_SQL = "SELECT purge_admin_audit(:batch, true)"
 LABEL = "retention phase=audit"
+SQLSTATE_HINTS = {"42883": ": function missing", "42501": ": no execute right"}
+
+
+def _hint(exc: Exception) -> str:
+    if not isinstance(exc, ProgrammingError):
+        return ""
+    state = getattr(getattr(exc, "orig", None), "sqlstate", None)
+    return SQLSTATE_HINTS.get(str(state), "")
 
 
 def _count(result: object) -> int:
@@ -45,8 +55,8 @@ def _run(
             return RetentionResult("ok", int(count or 0))
         connection.rollback()  # end the read transaction: the lock opens each batch
     except Exception as exc:
-        return _fail(connection, exc, 0, LABEL)
-    return _delete_batches(
+        return fail(connection, exc, 0, LABEL, _hint)
+    return delete_batches(
         connection,
         schema_name(settings.device_id),
         sql=PURGE_SQL,
@@ -56,6 +66,7 @@ def _run(
         label=LABEL,
         batch=batch,
         max_batches=MAX_BATCHES,
+        hint=_hint,
     )
 
 
@@ -63,11 +74,11 @@ def run_audit_retention(
     settings: DbSettings,
     *,
     dry_run: bool = False,
-    batch: int = DEFAULT_BATCH,
+    batch: int = MAX_BATCH,
     connect: Connect = _connect,
 ) -> RetentionResult:
     """Purge old admin_audit rows in batches. Returns the status and rows deleted or counted."""
-    batch = max(1, min(500, batch))
+    batch = clamp_batch(batch)
     try:
         connection = connect(settings)
     except Exception as exc:
