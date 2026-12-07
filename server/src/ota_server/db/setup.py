@@ -207,7 +207,21 @@ def _grant_privileges(
         _ddl(connection, sql.SQL(template).format(o=owner, s=schema, a=app))
     for role in (owner, app):
         _ddl(connection, sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(database, role))
+    _revoke_audit_writes(connection, device_id, app)
     _step(steps, "grant_privileges")
+
+
+def _revoke_audit_writes(connection: Connection, device_id: str, app: sql.Identifier) -> None:
+    """Take UPDATE, DELETE and TRUNCATE on admin_audit back after the blanket DML grant."""
+    qualified = f"{schema_name(device_id)}.admin_audit"
+    if _scalar(connection, "SELECT to_regclass(:t)", t=qualified) is None:
+        return  # first run: migration 0003 has not created the table yet
+    statement = "REVOKE UPDATE, DELETE, TRUNCATE ON {s}.admin_audit FROM {a}"
+    _ddl(connection, sql.SQL(statement).format(s=quoted_schema_name(device_id), a=app))
+    for privilege in ("DELETE", "UPDATE", "TRUNCATE"):
+        query = f"SELECT has_table_privilege(:r, :t, '{privilege}')"
+        if _scalar(connection, query, r=f"{schema_name(device_id)}_app", t=qualified):
+            raise SetupError(f"the app role may still {privilege.lower()} admin_audit")
 
 
 def _alter_role_settings(
