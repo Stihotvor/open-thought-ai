@@ -44,7 +44,27 @@ make -C firmware/test
 - Confirm: a risky tool asks a question, then the screen shows "SAY YES". Press, say "yes",
   press again. With no press in 10 s, the server sends `confirm_timeout`: a low beep, then
   the idle face.
-- Errors (for example `no_speech` or `too_many_turns`): a low beep, then the idle face.
+- Errors: each error code plays its own short sound (0.5 s or less), then the idle face.
+  The sounds are local, so they work when the server's TTS is down.
+
+  | Code | Sound |
+  |---|---|
+  | `no_speech` | two soft beeps |
+  | `stt_failed` | three falling notes |
+  | `llm_failed` | three falling notes that end low |
+  | `rate_limited` | four fast pulses |
+  | `tts_failed` | three falling notes and a short tap |
+  | `too_many_turns` | three low beeps |
+  | `tool_timeout` | a rising sweep, then a beep |
+  | `confirm_timeout` | two-note fall |
+  | `internal` | a low warbling tone |
+  | any other code | one low beep |
+
+  The clips are in `main/sounds/`. `tools/gen_sounds.py` makes them: change the script,
+  run `python3 tools/gen_sounds.py`, and commit the script and the clips together.
+  To check a sound on the device, cause the error and read the serial log:
+  `turn <n> error: <code> sound <id>`. The id is the position of the code in the table
+  above, counted from 0.
 - "SERVER REFUSED": a bad token (4401), an old firmware (4426) or another device took the
   session (4000). The device does not reconnect. Hold the button 5 s to set it up again.
 
