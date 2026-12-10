@@ -7,6 +7,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "proto.h"
+
 typedef enum {
     LINK_UP,           // server hello: value = volume 0..100, or -1 when it has none
     LINK_DOWN,         // connection lost: the link reconnects with backoff
@@ -36,6 +38,10 @@ void link_start(const char *url, const char *token, link_handler_t handler);
 
 // Stop for good (after LINK_STOPPED). Call from the app task, not from the handler.
 void link_halt(void);
+
+// The sound of the last error message, or SOUND_UNKNOWN. Resets on read and at
+// turn.start, so a sound never plays twice. Call from the app task.
+error_sound_t link_error_sound(void);
 
 void link_send_listen_start(void);
 void link_send_listen_stop(int turn);

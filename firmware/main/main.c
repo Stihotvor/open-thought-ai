@@ -19,6 +19,7 @@
 #include "link.h"
 #include "net.h"
 #include "player.h"
+#include "sounds.h"
 #include "provision.h"
 
 static const char *TAG = "app";
@@ -215,14 +216,15 @@ static void measure_barge_in(void)
     esp_timer_start_once(timer, 500 * 1000);
 }
 
-// The turn ends without a reply: back to idle with a local beep (docs/protocol.md).
+// The turn ends without a reply: back to idle with the local sound of its error code
+// (docs/protocol.md).
 static app_state_t turn_failed(void)
 {
     player_flush();
     s_turn = -1;
     s_stop_pending = false;
     app_state_t state = enter(STATE_IDLE);
-    audio_tone(330, 200);
+    sounds_play(link_error_sound());
     return state;
 }
 

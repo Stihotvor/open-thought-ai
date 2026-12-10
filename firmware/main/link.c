@@ -37,6 +37,9 @@ static const char *TAG = "link";
 
 
 static esp_websocket_client_handle_t s_client;
+// Written by the link task before the handler posts its event, read by the app task.
+// A 32-bit store is atomic on the C3, and the queue send orders it before the read.
+static volatile error_sound_t s_error_sound = SOUND_UNKNOWN;
 static link_handler_t s_handler;
 static QueueHandle_t s_tx;  // control messages: the send task owns the blocking network write
 static MessageBufferHandle_t s_audio;  // mic task writes, send task reads
@@ -136,10 +139,22 @@ static int volume_field(const cJSON *msg)
     return cJSON_IsNumber(item) ? proto_volume(item->valuedouble) : -1;
 }
 
-static bool is_code(const cJSON *msg, const char *code)
+// Store the sound of an error message for link_error_sound(), and log it once.
+static error_sound_t take_error(const cJSON *msg, int turn)
 {
     const cJSON *item = cJSON_GetObjectItemCaseSensitive(msg, "code");
-    return cJSON_IsString(item) && strcmp(item->valuestring, code) == 0;
+    const char *code = cJSON_IsString(item) ? item->valuestring : NULL;
+    error_sound_t sound = proto_error_sound(code);
+    s_error_sound = sound;
+    ESP_LOGW(TAG, "turn %d error: %.32s sound %d", turn, code ? code : "?", (int)sound);
+    return sound;
+}
+
+error_sound_t link_error_sound(void)
+{
+    error_sound_t sound = s_error_sound;
+    s_error_sound = SOUND_UNKNOWN;  // a later turn never replays this sound
+    return sound;
 }
 
 static void tool_result(int id, bool ok, const char *text)
@@ -207,6 +222,7 @@ static void on_text(const char *data, int len)
     }
     const char *t = type->valuestring;
     int turn = turn_field(msg);
+    error_sound_t sound = strcmp(t, "error") == 0 ? take_error(msg, turn) : SOUND_COUNT;
     if (strcmp(t, "hello") == 0) {
         s_up = true;
         s_backoff_ms = BACKOFF_MIN_MS;
@@ -223,12 +239,12 @@ static void on_text(const char *data, int len)
         }
     } else if (strcmp(t, "tool.call") == 0) {
         run_tool(msg);
-    } else if (strcmp(t, "error") == 0 && is_code(msg, "too_many_turns")) {
-        ESP_LOGW(TAG, "listen.start refused: too_many_turns");  // its turn is the old one
-        s_handler(LINK_REFUSED, 0);
+    } else if (sound == SOUND_TOO_MANY_TURNS) {
+        s_handler(LINK_REFUSED, 0);  // listen.start refused: its turn is the old one
     } else if (turn < 0) {
         ESP_LOGW(TAG, "%.32s without a valid turn", t);  // all other messages need one
     } else if (strcmp(t, "turn.start") == 0) {
+        s_error_sound = SOUND_UNKNOWN;
         s_handler(LINK_TURN_START, turn);
     } else if (strcmp(t, "state") == 0) {
         const cJSON *state = cJSON_GetObjectItemCaseSensitive(msg, "state");
@@ -247,8 +263,6 @@ static void on_text(const char *data, int len)
     } else if (strcmp(t, "reply.end") == 0) {
         s_handler(LINK_REPLY_END, turn);
     } else if (strcmp(t, "error") == 0) {
-        const cJSON *code = cJSON_GetObjectItemCaseSensitive(msg, "code");
-        ESP_LOGW(TAG, "turn %d error: %.32s", turn, cJSON_IsString(code) ? code->valuestring : "?");
         s_handler(LINK_ERROR, turn);
     } else {
         ESP_LOGI(TAG, "ignored message type %.32s", t);
