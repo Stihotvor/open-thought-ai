@@ -1,0 +1,30 @@
+{
+ "tasks": [
+  {
+   "id": "T1",
+   "title": "Deterministic clock-read test, perf marker, pyproject markers/addopts, gate.sh perf collect-only",
+   "size": "M",
+   "depends_on": [],
+   "done_when": "In server/: 'for i in $(seq 50); do uv run --locked pytest -q --no-cov tests/test_pipeline_latency.py -k \"clock_reads or timer_failure or whole_turn\" || exit 1; done' exits 0; 'uv run --locked pytest -m perf --collect-only -q' lists test_overhead_is_one_ms_or_less; 'uv run --locked pytest -q' shows it deselected and no PytestUnknownMarkWarning; scripts/gate.sh exits 0.",
+   "files": [
+    "server/tests/test_pipeline_latency.py",
+    "server/pyproject.toml",
+    "server/scripts/gate.sh"
+   ],
+   "agent": "python-lead"
+  },
+  {
+   "id": "T2",
+   "title": "CI validation: temporary 50x loop step in server.yml check job, then git revert",
+   "size": "S",
+   "depends_on": [
+    "T1"
+   ],
+   "done_when": "One green 'server / check' run on the branch whose log shows 50 passing loop iterations of the three new tests; then 'git revert <sha>' removes the step, and git diff <T1 commit> -- .github/workflows/server.yml is empty.",
+   "files": [
+    ".github/workflows/server.yml"
+   ],
+   "agent": "python-lead"
+  }
+ ]
+}
