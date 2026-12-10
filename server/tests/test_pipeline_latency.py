@@ -1,9 +1,10 @@
 """Stage times of a voice turn: one `turn.latency` line per turn (T2)."""
 
 import asyncio
+import inspect
 import logging
 import time
-from collections.abc import AsyncIterator, Awaitable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 import pytest
@@ -195,6 +196,7 @@ def fastest_turn(pipeline: VoicePipeline, runs: int) -> float:
     return best
 
 
+@pytest.mark.perf
 def test_overhead_is_one_ms_or_less(monkeypatch: pytest.MonkeyPatch) -> None:
     timed, plain = pipeline_for(Endpoint()), pipeline_for(Endpoint())
     real_clock = pipeline_module.TurnClock
@@ -272,3 +274,123 @@ def test_closed_keeps_the_latency(caplog: pytest.LogCaptureFixture) -> None:
     clock.log()
     [line] = lines(caplog)
     assert (line.code, line.latency_ms is not None) == ("closed", True)
+
+
+class CountingClock:
+    """A fake clock that counts its reads."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def __call__(self) -> float:
+        self.calls += 1
+        return float(self.calls)
+
+
+async def one() -> int:
+    return 1
+
+
+def reads(clock: CountingClock, call: Callable[[], object]) -> int:
+    before = clock.calls
+    call()
+    return clock.calls - before
+
+
+def run_budget_calls(clock: CountingClock) -> list[tuple[str, int]]:
+    """Make each TurnClock call once, in a fixed order. Return (name, reads) of each."""
+    out: list[tuple[str, int]] = []
+    turn: TurnClock | None = None
+
+    def step(name: str, call: Callable[[], object]) -> None:
+        out.append((name, reads(clock, call)))
+
+    def make() -> None:
+        nonlocal turn
+        turn = TurnClock(1)
+
+    step("init", make)
+    assert turn is not None
+    t = turn
+    step("mark", lambda: t.mark("vad"))
+    step("chat_started", t.chat_started)
+    step("first_sentence", t.first_sentence)
+    step("first_sentence again", t.first_sentence)
+    step("chat_done", t.chat_done)
+    step("first_audio", t.first_audio)
+    step("first_audio again", t.first_audio)
+    step("timed stage", lambda: asyncio.run(t.timed("tts1", one())))
+    step("timed none", lambda: asyncio.run(t.timed(None, one())))
+    step("fail", lambda: t.fail("llm_failed"))
+    step("closed", t.closed)
+    step("log", t.log)
+    return out
+
+
+BUDGET = [
+    ("init", 1),
+    ("mark", 1),
+    ("chat_started", 1),
+    ("first_sentence", 1),
+    ("first_sentence again", 0),
+    ("chat_done", 1),
+    ("first_audio", 1),
+    ("first_audio again", 0),
+    ("timed stage", 2),
+    ("timed none", 0),
+    ("fail", 0),
+    ("closed", 0),
+    ("log", 0),
+]
+
+
+@pytest.fixture
+def counting_clock(monkeypatch: pytest.MonkeyPatch) -> CountingClock:
+    fake = CountingClock()
+    monkeypatch.setattr(pipeline_module, "StageTimer", lambda: StageTimer(fake))
+    return fake
+
+
+def turn_latency_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    return [r for r in caplog.records if r.getMessage().startswith("turn.latency")]
+
+
+def test_clock_reads_stay_within_budget(
+    counting_clock: CountingClock, caplog: pytest.LogCaptureFixture
+) -> None:
+    assert run_budget_calls(counting_clock) == BUDGET
+    assert len(turn_latency_records(caplog)) == 1
+    assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
+
+
+def test_chat_done_without_chat_started_reads_nothing(counting_clock: CountingClock) -> None:
+    clock = TurnClock(1)
+    assert reads(counting_clock, clock.chat_done) == 0
+
+
+def test_only_timed_is_a_coroutine_function() -> None:
+    members = dict(inspect.getmembers(TurnClock, inspect.isfunction))
+    assert inspect.iscoroutinefunction(members.pop("timed"))
+    assert [n for n, f in members.items() if inspect.iscoroutinefunction(f)] == []
+
+
+def test_timer_failure_reads_nothing(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    fake = CountingClock()
+
+    def boom() -> StageTimer:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(pipeline_module, "StageTimer", boom)
+    assert [n for n, _ in run_budget_calls(fake)] == [n for n, _ in BUDGET]
+    assert fake.calls == 0
+    assert len(turn_latency_records(caplog)) == 1
+
+
+WHOLE_TURN_READS = 9
+
+
+def test_whole_turn_clock_reads(counting_clock: CountingClock) -> None:
+    asyncio.run(drain(pipeline_for(Endpoint())))
+    assert counting_clock.calls == WHOLE_TURN_READS
