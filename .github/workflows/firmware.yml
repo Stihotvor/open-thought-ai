@@ -1,0 +1,50 @@
+name: firmware
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "firmware/**"
+      - ".github/workflows/firmware.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Firmware host tests
+        run: make -C firmware/test
+      - name: Clip generator test
+        run: python3 firmware/tools/test_gen_sounds.py
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Same IDF version as firmware/dependencies.lock: another version rewrites the lock.
+    container: espressif/idf:v5.5.2
+    defaults:
+      run:
+        shell: bash
+        working-directory: firmware
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trust the checkout
+        # The container runs as root, and the checkout has another owner.
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Fetch components
+        # A registry outage fails here, not in the build step.
+        run: . "$IDF_PATH/export.sh" && idf.py reconfigure
+      - name: Build
+        run: . "$IDF_PATH/export.sh" && idf.py build
+      - name: Tree is clean
+        # Build output is ignored. A change to a tracked file (for example a stale
+        # dependencies.lock) must be committed in the PR.
+        run: |
+          if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+            git diff
+            exit 1
+          fi
