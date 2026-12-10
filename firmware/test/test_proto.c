@@ -26,7 +26,7 @@ static void check_error_sounds(void)
     int seen[SOUND_COUNT] = {0};
     for (size_t i = 0; i < sizeof(codes) / sizeof(codes[0]); i++) {
         error_sound_t sound = proto_error_sound(codes[i]);
-        CHECK(sound >= 0 && sound < SOUND_UNKNOWN);
+        CHECK(sound == (error_sound_t)i);  // the codes list follows the enum order
         if (sound >= 0 && sound < SOUND_COUNT) {
             seen[sound]++;
         }
@@ -38,11 +38,19 @@ static void check_error_sounds(void)
     char long_code[301];
     memset(long_code, 'a', sizeof(long_code) - 1);
     long_code[sizeof(long_code) - 1] = '\0';
+    char long_known[301];
+    memset(long_known, 'x', sizeof(long_known) - 1);
+    memcpy(long_known, "no_speech", strlen("no_speech"));
+    long_known[sizeof(long_known) - 1] = '\0';
     CHECK(proto_error_sound(NULL) == SOUND_UNKNOWN);
     CHECK(proto_error_sound("") == SOUND_UNKNOWN);
     CHECK(proto_error_sound("no_speech_x") == SOUND_UNKNOWN);
     CHECK(proto_error_sound("no_spee") == SOUND_UNKNOWN);
     CHECK(proto_error_sound(long_code) == SOUND_UNKNOWN);
+    CHECK(proto_error_sound(long_known) == SOUND_UNKNOWN);
+    CHECK(proto_error_sound("NO_SPEECH") == SOUND_UNKNOWN);   // exact match only
+    CHECK(proto_error_sound("no_speech ") == SOUND_UNKNOWN);
+    CHECK(proto_error_sound("disk_on_fire") == SOUND_UNKNOWN);  // a newer server's code
 }
 
 static int shallow(const char *s)
