@@ -65,7 +65,7 @@ This table is the single source of names for T1, T2 and T3. The symbol of each f
 `SOUND_UNKNOWN` is the last enum value. `SOUND_COUNT` follows it.
 
 ## Review round 2 decisions
-- Reset rule: `link.c` sets the stored sound for every `error` message, including `too_many_turns`. It resets the sound to `SOUND_UNKNOWN` at `turn.start`. `link_error_sound()` returns the stored sound and resets it to `SOUND_UNKNOWN`. So an earlier turn never replays its sound, and a missing value plays the fallback.
+- Reset rule (changed in build review): `link.c` stores the sound only right before it posts `LINK_ERROR` or `LINK_REFUSED`, so a dropped message never replaces it. `link_error_sound()` takes the sound with one atomic exchange and leaves `SOUND_UNKNOWN`. There is no reset at `turn.start`, because that reset could clear a sound before the app task reads it. A missing value plays the fallback.
 - Generator safety: `gen_sounds.py` builds and checks all 10 clips in memory before it writes any file. It exposes `check_clip(samples)`, which a Python unit test calls with an 8001-sample clip.
 - T1 test: `firmware/test/test_sounds.c`, run by `firmware/test/Makefile`. The Makefile passes the sounds folder with `-DSOUNDS_DIR`. The test checks the exact 10 file names, an even byte count, 16000 bytes or less for each file, and a total under 200 KB.
 - `audio_play()` contract (`audio.h:15-16`): "Play 16-bit PCM. Blocks until the samples are in the DMA buffers. Call from one task." The clips are 16 kHz mono s16le. The app task already calls it for tones (`audio.c:69-70`).

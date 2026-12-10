@@ -39,8 +39,8 @@ void link_start(const char *url, const char *token, link_handler_t handler);
 // Stop for good (after LINK_STOPPED). Call from the app task, not from the handler.
 void link_halt(void);
 
-// The sound of the last error message, or SOUND_UNKNOWN. Resets on read and at
-// turn.start, so a sound never plays twice. Call from the app task.
+// The sound of the last LINK_ERROR or LINK_REFUSED event, or SOUND_UNKNOWN. Resets on
+// read, so a sound never plays twice. Call from the app task.
 error_sound_t link_error_sound(void);
 
 void link_send_listen_start(void);
