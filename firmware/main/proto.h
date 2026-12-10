@@ -22,3 +22,22 @@ int proto_tool_id(double value);
 
 // A set_face name as its face_t value (face.h), or -1 for an unknown name.
 int proto_face(const char *name);
+
+// One local sound per error code of docs/protocol.md, in that order. SOUND_UNKNOWN is
+// the fallback for a missing or unknown code (a newer server). Keep sounds.c in step.
+typedef enum {
+    SOUND_NO_SPEECH,
+    SOUND_STT_FAILED,
+    SOUND_LLM_FAILED,
+    SOUND_RATE_LIMITED,
+    SOUND_TTS_FAILED,
+    SOUND_TOO_MANY_TURNS,
+    SOUND_TOOL_TIMEOUT,
+    SOUND_CONFIRM_TIMEOUT,
+    SOUND_INTERNAL,
+    SOUND_UNKNOWN,
+    SOUND_COUNT
+} error_sound_t;
+
+// An error code as its sound. NULL or any other string gives SOUND_UNKNOWN.
+error_sound_t proto_error_sound(const char *code);

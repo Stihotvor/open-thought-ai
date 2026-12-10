@@ -64,3 +64,20 @@ int proto_face(const char *name)
     }
     return -1;
 }
+
+error_sound_t proto_error_sound(const char *code)
+{
+    // Indexed by error_sound_t: the codes of docs/protocol.md in the same order.
+    static const char *const codes[SOUND_UNKNOWN] = {
+        "no_speech",      "stt_failed",   "llm_failed",      "rate_limited", "tts_failed",
+        "too_many_turns", "tool_timeout", "confirm_timeout", "internal"};
+    if (code == NULL) {
+        return SOUND_UNKNOWN;
+    }
+    for (int i = 0; i < SOUND_UNKNOWN; i++) {
+        if (strcmp(code, codes[i]) == 0) {
+            return (error_sound_t)i;
+        }
+    }
+    return SOUND_UNKNOWN;
+}
