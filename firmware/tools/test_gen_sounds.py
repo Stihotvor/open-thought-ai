@@ -1,4 +1,5 @@
 """Tests for gen_sounds.py. Run: python3 firmware/tools/test_gen_sounds.py"""
+
 import os
 import sys
 import tempfile
@@ -11,7 +12,7 @@ import gen_sounds  # noqa: E402
 SOUNDS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "main", "sounds")
 
 
-def read_dir(path: str) -> dict:
+def read_dir(path: str) -> dict[str, bytes]:
     out = {}
     for name in sorted(os.listdir(path)):
         with open(os.path.join(path, name), "rb") as f:
