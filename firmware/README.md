@@ -16,6 +16,8 @@ M2 status: setup, Wi-Fi, and push-to-talk turns over the server link (protocol v
    ```
 
 ## Host tests
+CI runs the host tests and the build on each PR that touches `firmware/` (`.github/workflows/firmware.yml`).
+
 The form checks (`main/validate.c`) are pure C and run on the PC:
 
 ```bash
