@@ -4,7 +4,9 @@ The application has no built-in backup. Use the standard Postgres and Qdrant too
 
 ## What to back up
 - The Postgres schema `ota_<id>`. The `<id>` is your `OTA_DEVICE_ID`.
-- Each Qdrant collection with the prefix `ota_<id>_mem_`.
+- Each Qdrant collection with the prefix `ota_<id>_mem_`. The full name is `ota_<id>_mem_<model_tag>`.
+
+The roles are `ota_<id>_app` (the server uses it) and `ota_<id>_owner` (it owns the tables). See `docs/data-model.md` for the schema.
 
 The dump holds all conversation text. Treat each backup file as private data. Make the backup directory mode 700 and the files mode 600. Copy the files off the host. The commands below do no encryption.
 
@@ -17,20 +19,25 @@ Official references:
 ## Before you start
 - Install `pg_dump` and `pg_restore` on a host that can reach Postgres. The server image does not carry them.
 - The major version of `pg_dump` must be at least the server major version. Check both with `pg_dump --version` and `SHOW server_version;`.
-- Give the password with `~/.pgpass` or with `PGPASSWORD`. Do not put it in the command line, because `ps` shows it.
+- Give the password with `~/.pgpass` (mode 0600).
+- Or give it with `PGPASSWORD` in the environment.
+- Do not put the password in the command line or in a URL, because `ps` shows it.
 
 ## Postgres dump
 Run this command each night with host cron or a systemd timer. Use the app role (`ota_<id>_app`). It needs read access only.
 
 ```bash
 umask 077
-pg_dump -h HOST -U ota_<id>_app -d DB -n ota_<id> -Fc --no-owner --no-acl \
+pg_dump -n ota_<id> -Fc --no-owner --no-acl -h HOST -U ota_<id>_app -d DB \
   -f /backup/ota_<id>_$(date -u +%Y%m%dT%H%M%SZ).dump
 ```
 
+The flags `-Fc --no-owner --no-acl` make a custom-format dump without owner and grant statements. The restore sets the owner.
+
 Delete old files with your own rule, for example `find /backup -name 'ota_<id>_*.dump' -mtime +7 -delete`.
 
-Run the same command before each `ota-migrate` run. Do it for upgrade and for downgrade. If the dump fails, do not migrate.
+## Before a migration
+Run the same dump by hand before each `ota-migrate` run. `ota-migrate` does not run it for you. Do it for upgrade and for downgrade. If the dump fails, do not migrate.
 
 ## Qdrant snapshot
 Replace `QDRANT` with the Qdrant URL. Add `-H "api-key: $QDRANT_API_KEY"` when the server uses a key.
