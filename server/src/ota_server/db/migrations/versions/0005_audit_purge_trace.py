@@ -99,7 +99,8 @@ def downgrade() -> None:
     # The 0004 function comes back by DROP and CREATE, so the grants are set again.
     path = Path(__file__).with_name("0004_audit_retention.py")
     spec = importlib.util.spec_from_file_location("migration_0004", path)
-    assert spec is not None and spec.loader is not None
+    # Type narrowing only: the 0004 file sits next to this one.
+    assert spec is not None and spec.loader is not None  # nosec B101
     previous = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(previous)
     for statement in (

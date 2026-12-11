@@ -33,7 +33,8 @@ session_router = APIRouter()
 
 LOGIN_CSRF_COOKIE = "ota_login_csrf"
 MAX_PASSWORD = 1024
-BAD_PASSWORD = "Invalid password"
+# The login error text shown to the user, not a credential.
+BAD_PASSWORD = "Invalid password"  # nosec B105
 LOCKED = "Too many attempts. Try again later."
 
 
