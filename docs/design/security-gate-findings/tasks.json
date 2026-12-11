@@ -1,0 +1,15 @@
+{
+ "tasks": [
+  {
+   "id": "T1",
+   "title": "Suppress B101 at db/setup.py:47 with a reasoned nosec",
+   "size": "S",
+   "depends_on": [],
+   "done_when": "In server/: 'bandit -q -r src/ota_server/db/retention.py src/ota_server/db/setup.py -c pyproject.toml' reports 0 issues and 1 skipped issue by nosec in setup.py; ruff, mypy --strict and pytest pass.",
+   "files": [
+    "server/src/ota_server/db/setup.py"
+   ],
+   "agent": "python-lead"
+  }
+ ]
+}
