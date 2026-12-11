@@ -18,8 +18,6 @@ jobs:
           enable-cache: true
       - name: Quality gate (same script as local and pre-push)
         run: server/scripts/gate.sh
-      - name: TEMP 50x loop of the new clock tests (issue 93, reverted before merge)
-        run: cd server && for i in $(seq 50); do uv run --locked pytest -q --no-cov -p no:cacheprovider tests/test_pipeline_latency.py -k "clock_reads or timer_failure or whole_turn" || exit 1; done
 
   integration:
     runs-on: ubuntu-latest
