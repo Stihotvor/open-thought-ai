@@ -11,7 +11,7 @@ import pytest
 from fakes import SPEECH, Endpoint, pipeline_for
 
 from ota_server import pipeline as pipeline_module
-from ota_server.pipeline import SentenceFeed, TurnClock, VoicePipeline
+from ota_server.pipeline import SentenceFeed, TimerFactory, TurnClock, VoicePipeline
 from ota_server.protocol import BYTES_PER_SECOND, TurnError
 from ota_server.providers import new_turn_budget
 from ota_server.timing import StageTimer, TurnTiming, parse_line
@@ -130,10 +130,9 @@ class RaisingTimer(StageTimer):
         raise RuntimeError("latency")
 
 
-def test_a_timer_error_does_not_break_a_turn(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(pipeline_module, "StageTimer", RaisingTimer)
-    audio = turns(Endpoint(reply="Dobrze. A ty?"))
-    assert len(audio[0]) == BYTES_PER_SECOND
+def test_a_timer_error_does_not_break_a_turn() -> None:
+    audio = asyncio.run(drain(pipeline_for(Endpoint(reply="Dobrze. A ty?"), RaisingTimer)))
+    assert len(audio) == BYTES_PER_SECOND
 
 
 def test_a_turn_closed_after_the_first_chunk_logs_one_line(
@@ -297,7 +296,13 @@ def reads(clock: CountingClock, call: Callable[[], object]) -> int:
     return clock.calls - before
 
 
-def run_budget_calls(clock: CountingClock) -> list[tuple[str, int]]:
+def counting(clock: CountingClock) -> TimerFactory:
+    return lambda: StageTimer(clock)
+
+
+def run_budget_calls(
+    clock: CountingClock, timer: TimerFactory | None = None
+) -> list[tuple[str, int]]:
     """Make each TurnClock call once, in a fixed order. Return (name, reads) of each."""
     out: list[tuple[str, int]] = []
     turn: TurnClock | None = None
@@ -307,7 +312,7 @@ def run_budget_calls(clock: CountingClock) -> list[tuple[str, int]]:
 
     def make() -> None:
         nonlocal turn
-        turn = TurnClock(1)
+        turn = TurnClock(1, timer or counting(clock))
 
     step("init", make)
     assert turn is not None
@@ -345,10 +350,8 @@ BUDGET = [
 
 
 @pytest.fixture
-def counting_clock(monkeypatch: pytest.MonkeyPatch) -> CountingClock:
-    fake = CountingClock()
-    monkeypatch.setattr(pipeline_module, "StageTimer", lambda: StageTimer(fake))
-    return fake
+def counting_clock() -> CountingClock:
+    return CountingClock()
 
 
 def turn_latency_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
@@ -364,7 +367,7 @@ def test_clock_reads_stay_within_budget(
 
 
 def test_chat_done_without_chat_started_reads_nothing(counting_clock: CountingClock) -> None:
-    clock = TurnClock(1)
+    clock = TurnClock(1, counting(counting_clock))
     assert reads(counting_clock, clock.chat_done) == 0
 
 
@@ -374,34 +377,34 @@ def test_only_timed_is_a_coroutine_function() -> None:
     assert [n for n, f in members.items() if inspect.iscoroutinefunction(f)] == []
 
 
-def test_timer_failure_reads_nothing(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
+def test_timer_failure_reads_nothing(caplog: pytest.LogCaptureFixture) -> None:
     fake = CountingClock()
 
     def boom() -> StageTimer:
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(pipeline_module, "StageTimer", boom)
-    assert [n for n, _ in run_budget_calls(fake)] == [n for n, _ in BUDGET]
+    assert [n for n, _ in run_budget_calls(fake, boom)] == [n for n, _ in BUDGET]
     assert fake.calls == 0
     assert len(turn_latency_records(caplog)) == 1
 
 
 WHOLE_TURN_READS = 9
+STT_FAILED_TURN_READS = 2  # turn start and the vad mark: a failed stage stores no time
 
 
 def test_whole_turn_clock_reads(counting_clock: CountingClock) -> None:
-    asyncio.run(drain(pipeline_for(Endpoint())))
+    asyncio.run(drain(pipeline_for(Endpoint(), counting(counting_clock))))
     assert counting_clock.calls == WHOLE_TURN_READS
 
 
-def test_failed_turn_clock_reads_stay_within_whole_turn(
+def test_failed_turn_clock_reads(
     counting_clock: CountingClock, caplog: pytest.LogCaptureFixture
 ) -> None:
-    pipeline = pipeline_for(Endpoint(fail={"/v1/audio/transcriptions": 500}))
+    pipeline = pipeline_for(
+        Endpoint(fail={"/v1/audio/transcriptions": 500}), counting(counting_clock)
+    )
     with pytest.raises(TurnError) as raised:
         asyncio.run(drain(pipeline))
     assert raised.value.code == "stt_failed"
     assert len(turn_latency_records(caplog)) == 1
-    assert counting_clock.calls <= WHOLE_TURN_READS
+    assert counting_clock.calls == STT_FAILED_TURN_READS
