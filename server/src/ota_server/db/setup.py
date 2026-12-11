@@ -44,7 +44,8 @@ Encrypt = Callable[[Connection, str, str], str]
 
 
 def _connect(settings: SetupSettings) -> Connection:  # pragma: no cover - needs Postgres
-    assert settings.admin_database_url is not None
+    # Type narrowing only: setup_instance() raises SetupError on a missing URL before it calls here.
+    assert settings.admin_database_url is not None  # nosec B101
     engine = create_engine(
         settings.admin_database_url.get_secret_value(),
         poolclass=NullPool,
