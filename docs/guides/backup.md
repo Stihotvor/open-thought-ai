@@ -8,7 +8,7 @@ The application has no built-in backup. Use the standard Postgres and Qdrant too
 
 The roles are `ota_<id>_app` (the server uses it) and `ota_<id>_owner` (it owns the tables). See `docs/data-model.md` for the schema.
 
-The dump holds all conversation text. Treat each backup file as private data. Make the backup directory mode 700 and the files mode 600. Copy the files off the host. The commands below do no encryption.
+The dump holds all conversation text. Treat each backup file as private data. Make the backup directory mode 700 and the files mode 600. Keep an off-site copy of the files. The commands below do no encryption.
 
 Targets: RPO 24 h and RTO 1 h.
 
@@ -46,21 +46,35 @@ Replace `QDRANT` with the Qdrant URL. Add `-H "api-key: $QDRANT_API_KEY"` when t
 # list the collections and pick the ones with the prefix ota_<id>_mem_
 curl -s "$QDRANT/collections"
 # create a snapshot (the answer holds the snapshot name)
-curl -s -X POST "$QDRANT/collections/NAME/snapshots?wait=true"
+curl -s -X POST "$QDRANT/collections/ota_<id>_mem_<model_tag>/snapshots?wait=true"
 # download it, then delete the copy on the server
-curl -s -o NAME.snapshot "$QDRANT/collections/NAME/snapshots/SNAPSHOT"
-curl -s -X DELETE "$QDRANT/collections/NAME/snapshots/SNAPSHOT"
+curl -s -o ota_<id>_mem_<model_tag>.snapshot "$QDRANT/collections/ota_<id>_mem_<model_tag>/snapshots/SNAPSHOT"
+curl -s -X DELETE "$QDRANT/collections/ota_<id>_mem_<model_tag>/snapshots/SNAPSHOT"
 ```
 
 ## Monthly restore test
-Run this test once each month on a throw-away Postgres server and a throw-away Qdrant server. Never run it on real data.
+Run this monthly test on throw-away containers. Never run it on real data. The test passes when the counts match and the run takes less than the RTO of 1 h.
+
+```bash
+docker run -d --rm --name ota-pg-scratch -e POSTGRES_PASSWORD -p 55432:5432 postgres:16
+docker run -d --rm --name ota-qd-scratch -p 56333:6333 qdrant/qdrant
+```
+
+Set `POSTGRES_PASSWORD` in the environment first. Remove the containers with `docker stop ota-pg-scratch ota-qd-scratch`.
 
 1. Make a fresh dump and a fresh snapshot.
 2. Create an empty scratch database, for example `createdb ota_scratch_test`.
 3. Run `ota-db-setup` on it. See `docs/guides/db-setup.md`.
 4. Restore the dump with the pipeline in "Restore for real" below.
-5. Compare the row count of each table with the source: `conversation`, `turn`, `settings`, `mcp_server`, `tool`. Compare `alembic_version` too.
-6. Restore the Qdrant snapshot into a scratch collection (see below). Compare the point count.
+5. Compare the row count of each table with the source: `conversation`, `turn`, `settings`, `mcp_server`, `tool`. Compare `alembic_version` too. Run this on both sides:
+   ```bash
+   psql -X -d DB -c "SELECT relname, n_live_tup FROM pg_stat_user_tables WHERE schemaname = 'ota_<id>' ORDER BY relname;"
+   ```
+   Run `ANALYZE` first, or use `SELECT count(*)` per table for exact counts.
+6. Restore the Qdrant snapshot into a scratch collection (see below). Compare the point count:
+   ```bash
+   curl -s -X POST "$QDRANT/collections/ota_<id>_mem_<model_tag>/points/count" -H 'Content-Type: application/json' -d '{"exact": true}'
+   ```
 7. Time the run. Compare it with the RTO of 1 h.
 8. Drop the scratch database and the scratch collection.
 
@@ -70,7 +84,7 @@ If the test fails, stop. Find the cause before the next migration.
 1. Create a new database. Run `ota-db-setup` on it.
 2. Restore as the admin role with `SET ROLE` to the owner. The owner has no `CREATE` on the database and `ota-db-setup` already made the schema, so the pipeline drops the `CREATE SCHEMA` line. Never use `--clean` or `--create`. Replace `<id>` with the device id.
    ```bash
-   pg_restore --no-owner --no-acl -f - FILE \
+   pg_restore -f - --no-owner --no-acl FILE \
      | grep -v -e '^SET transaction_timeout = 0;$' -e '^CREATE SCHEMA ota_<id>;$' \
      | { echo 'SET ROLE ota_<id>_owner;'; cat; } \
      | psql -X -v ON_ERROR_STOP=1 --single-transaction -d DB
@@ -79,8 +93,12 @@ If the test fails, stop. Find the cause before the next migration.
 3. Check that the server runs with the app role.
 4. Restore the Qdrant snapshot into an empty collection:
    ```bash
-   curl -s -X POST "$QDRANT/collections/NAME/snapshots/upload?priority=snapshot" \
-     -F snapshot=@NAME.snapshot
+   curl -s -X POST "$QDRANT/collections/ota_<id>_mem_<model_tag>/snapshots/upload?priority=snapshot" \
+     -F snapshot=@ota_<id>_mem_<model_tag>.snapshot
    ```
 
 Restore only dumps that you made yourself. The restore runs the dump as SQL.
+
+## Open items
+- Check the Postgres and Qdrant versions of the home stack. Compare `pg_dump --version` with the server version.
+- Choose an off-site copy and encryption for the backup files. This guide does not cover them.
