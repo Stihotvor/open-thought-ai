@@ -389,6 +389,7 @@ def test_timer_failure_reads_nothing(caplog: pytest.LogCaptureFixture) -> None:
 
 
 WHOLE_TURN_READS = 9
+STT_FAILED_TURN_READS = 2  # turn start and the vad mark: a failed stage stores no time
 
 
 def test_whole_turn_clock_reads(counting_clock: CountingClock) -> None:
@@ -396,7 +397,7 @@ def test_whole_turn_clock_reads(counting_clock: CountingClock) -> None:
     assert counting_clock.calls == WHOLE_TURN_READS
 
 
-def test_failed_turn_clock_reads_stay_within_whole_turn(
+def test_failed_turn_clock_reads(
     counting_clock: CountingClock, caplog: pytest.LogCaptureFixture
 ) -> None:
     pipeline = pipeline_for(
@@ -406,4 +407,4 @@ def test_failed_turn_clock_reads_stay_within_whole_turn(
         asyncio.run(drain(pipeline))
     assert raised.value.code == "stt_failed"
     assert len(turn_latency_records(caplog)) == 1
-    assert counting_clock.calls <= WHOLE_TURN_READS
+    assert counting_clock.calls == STT_FAILED_TURN_READS
