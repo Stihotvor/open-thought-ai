@@ -26,7 +26,7 @@ No new test files were written. Cases are mapped to tests already in
 | QA-015 | PASS | test_timer_failure_reads_nothing logs one turn.latency line. |
 | QA-016 | PASS | same test. ERROR records are present and one turn.latency line is counted. |
 | QA-017 | PASS | test_a_good_turn_logs_all_stages and test_each_turn_logs_its_own_line |
-| QA-018 | NOT AUTOMATED | no test found for the error-code read bound. Existing test_a_failed_turn_logs_its_code checks one line only (OPEN item stands). |
+| QA-018 | PASS | test_failed_turn_clock_reads_stay_within_whole_turn: stt_failed turn logs 1 turn.latency line, 2 clock reads (<= WHOLE_TURN_READS = 9). OPEN: the bound of 9 is assumed, not derived. |
 | QA-019 | PASS | `-m perf` ran 1 test |
 | QA-020 | PASS | the default run shows 1 deselected |
 | QA-021 | PASS | the pytest run with warnings shown has no PytestUnknownMarkWarning (not re-grepped in full output) |
@@ -37,4 +37,4 @@ No new test files were written. Cases are mapped to tests already in
 | QA-026 | NOT AUTOMATED | read the assertion in the benchmark. Not checked |
 | QA-027 | NOT AUTOMATED | lock file comparison via git |
 
-Counts: PASS 13, FAIL 0, NOT AUTOMATED 14.
+Counts: PASS 14, FAIL 0, NOT AUTOMATED 13.

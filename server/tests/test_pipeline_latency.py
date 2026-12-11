@@ -394,3 +394,14 @@ WHOLE_TURN_READS = 9
 def test_whole_turn_clock_reads(counting_clock: CountingClock) -> None:
     asyncio.run(drain(pipeline_for(Endpoint())))
     assert counting_clock.calls == WHOLE_TURN_READS
+
+
+def test_failed_turn_clock_reads_stay_within_whole_turn(
+    counting_clock: CountingClock, caplog: pytest.LogCaptureFixture
+) -> None:
+    pipeline = pipeline_for(Endpoint(fail={"/v1/audio/transcriptions": 500}))
+    with pytest.raises(TurnError) as raised:
+        asyncio.run(drain(pipeline))
+    assert raised.value.code == "stt_failed"
+    assert len(turn_latency_records(caplog)) == 1
+    assert counting_clock.calls <= WHOLE_TURN_READS
