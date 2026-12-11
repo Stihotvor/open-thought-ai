@@ -1,0 +1,11 @@
+{
+  "slug": "backup-restore",
+  "tasks": [
+    {"id": "T1", "title": "Guide: secrets, names, Postgres dump and pre-migration dump", "size": "S", "depends_on": [], "done_when": "grep -c -e 'pg_dump -n ota_' -e '-Fc --no-owner --no-acl' -e '.pgpass' -e 'PGPASSWORD' docs/guides/backup.md prints 4 or more; the file names the manual pre-migration dump and the pg_dump vs server version check; no password appears in any command line", "files": ["docs/guides/backup.md"]},
+    {"id": "T2", "title": "Guide: Qdrant snapshot create, download, delete", "size": "S", "depends_on": ["T1"], "done_when": "grep -e 'wait=true' -e 'snapshots' docs/guides/backup.md matches the create, download and delete calls for ota_<id>_mem_<model_tag>; official docs links present", "files": ["docs/guides/backup.md"]},
+    {"id": "T3", "title": "Guide: restore of Postgres (pg_restore pipeline) and Qdrant (upload priority=snapshot)", "size": "M", "depends_on": ["T2"], "done_when": "grep -e 'pg_restore -f -' -e 'SET ROLE ota_' -e 'ON_ERROR_STOP=1' -e '--single-transaction' -e 'priority=snapshot' docs/guides/backup.md matches all 5 patterns; the file says to drop SET transaction_timeout and CREATE SCHEMA and to run as admin", "files": ["docs/guides/backup.md"]},
+    {"id": "T4", "title": "Guide: monthly restore test on throw-away services, RPO 24 h, RTO 1 h, open items", "size": "S", "depends_on": ["T3"], "done_when": "grep -e 'RPO' -e 'RTO' -e 'monthly' -e 'off-site' docs/guides/backup.md matches all 4; the test steps use throw-away containers and a pass check", "files": ["docs/guides/backup.md"]},
+    {"id": "T5", "title": "Point docs/data-model.md to the guide", "size": "S", "depends_on": [], "done_when": "grep -n 'guides/backup.md' docs/data-model.md prints at least one line in the Backup section", "files": ["docs/data-model.md"]},
+    {"id": "T6", "title": "Verify no backup code, image layer or compose service remains", "size": "S", "depends_on": [], "done_when": "git grep -n -e ota-backup -e ota-restore-check -e qdrant-test -- server compose* Dockerfile* .github prints nothing", "files": []}
+  ]
+}
