@@ -112,6 +112,6 @@ erDiagram
 Not used in the MVP. Pending "continue" text and confirm state live in server memory (one device per instance). Removed from required services.
 
 ## Backup
-- Nightly `pg_dump -n ota_<device_id> -Fc`, then a Qdrant snapshot of the collection. RPO 24 h. RTO target 1 h.
+- Nightly `pg_dump -n ota_<device_id> -Fc --no-owner --no-acl`, then a Qdrant snapshot of the collection. RPO 24 h. RTO target 1 h.
 - Run `pg_dump -n` by hand before each migration (#34). The app has no built-in backup.
 - Monthly restore test into a scratch database and collection. Commands: `docs/guides/backup.md`.

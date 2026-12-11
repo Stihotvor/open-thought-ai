@@ -1,0 +1,1 @@
+{"T1": {"state": "done", "note": "revised existing guide; done_when grep prints 4"}, "T2": {"state": "done"}, "T3": {"state": "done"}, "T4": {"state": "done"}, "T5": {"state": "done", "note": "link existed; added --no-owner --no-acl"}, "T6": {"state": "done", "note": "git grep prints nothing; no file change"}}
