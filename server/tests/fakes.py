@@ -11,8 +11,9 @@ import httpx
 from fake_endpoint import make_client
 from model_env import ENDPOINTS
 
-from ota_server.pipeline import VoicePipeline
+from ota_server.pipeline import TimerFactory, VoicePipeline
 from ota_server.protocol import BYTES_PER_SECOND, SAMPLE_RATE
+from ota_server.timing import StageTimer
 
 ENV = {
     **ENDPOINTS,
@@ -78,8 +79,8 @@ class Endpoint:
         return httpx.Response(200, content=self.tts if self.tts is not None else tts_wav())
 
 
-def pipeline_for(endpoint: Endpoint) -> VoicePipeline:
-    return VoicePipeline(make_client(endpoint, ENV), "pl", "voice-1")
+def pipeline_for(endpoint: Endpoint, timer: TimerFactory = StageTimer) -> VoicePipeline:
+    return VoicePipeline(make_client(endpoint, ENV), "pl", "voice-1", timer=timer)
 
 
 def silence(ms: int) -> bytes:

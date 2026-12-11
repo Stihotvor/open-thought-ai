@@ -43,6 +43,8 @@ from .vad import trim_speech
 
 log = logging.getLogger(__name__)
 
+TimerFactory = Callable[[], StageTimer]  # makes one StageTimer; tests pass a fake clock
+
 MAX_CHUNKS = CALL_CAPS[TTS]  # reply chunks per turn: one TTS call each
 TTS_CHUNK = 300  # characters: short sentences after the first are merged up to this length
 # Chat history sent per turn, in characters: older turns are left out, so a long talk
@@ -114,12 +116,13 @@ class TurnClock:
     Turn stages (vad, stt) are the time since the previous mark. chat_first_sentence and
     chat_full are the time from the chat start. tts1 is its own span from its own start."""
 
-    def __init__(self, turn_id: int) -> None:
+    def __init__(self, turn_id: int, timer: TimerFactory = StageTimer) -> None:
         self.turn_id = turn_id
+        self._timer = timer
         self.code = "ok"
         self.latency_ms: int | None = None
-        self._turn = _safe(StageTimer)
-        self._chat = _safe(StageTimer)
+        self._turn = _safe(timer)
+        self._chat = _safe(timer)
         self._spans: dict[str, int] = {}
         self._sentence_seen = False
         if self._turn is not None:
@@ -151,7 +154,7 @@ class TurnClock:
         """Await step. With a stage name, store how long it took (only if it succeeds)."""
         if stage is None:
             return await step
-        span = _safe(StageTimer)
+        span = _safe(self._timer)
         if span is not None:
             _safe(span.start)
         result = await step
@@ -256,11 +259,20 @@ def _retrieve(task: asyncio.Task[Any]) -> None:
 class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable ReplySource
     """A ReplySource for DeviceSession: device PCM in, reply PCM out."""
 
-    def __init__(self, client: ModelClient, language: str, voice: str, extra: str = "") -> None:
+    def __init__(  # pylint: disable=too-many-arguments
+        self,
+        client: ModelClient,
+        language: str,
+        voice: str,
+        extra: str = "",
+        *,
+        timer: TimerFactory = StageTimer,
+    ) -> None:
         self.client = client
         self.language = language
         self.voice = voice
         self.extra = extra
+        self.timer = timer
         self.turns = 0  # the id of the latest turn in the turn.latency line
 
     def messages(self, text: str, history: History) -> list[dict[str, Any]]:
@@ -340,7 +352,7 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
     ) -> AsyncGenerator[ReplyChunk]:
         """One turn, and its turn.latency line however it ends."""
         self.turns += 1
-        clock = TurnClock(self.turns)
+        clock = TurnClock(self.turns, self.timer)
         turn = self._turn(pcm, history, notify, clock, tools)
         try:
             async with contextlib.aclosing(turn) as chunks:
