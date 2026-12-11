@@ -1,0 +1,2 @@
+agent review, /sdlc-to-afk
+solution-architect (opus, low): PASS, no blocking findings. Nit fixed: caller name is setup_instance().
