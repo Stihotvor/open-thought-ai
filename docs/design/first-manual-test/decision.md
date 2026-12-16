@@ -103,3 +103,10 @@ See `brief.md`, "Alternatives Weighed" (seven decisions).
 12. T4: field limits live in `web/forms.py` and mirror the DB CHECKs (retention 1..3650, speech_cap_s 5..600, volume 0..100). T11: use `esptool merge-bin`. T13: extend the existing guide tests, create no `test_guides.py`.
 13. One Postgres integration test proves the atomic audit for each write (settings, token, tool): a forced audit failure leaves the data unchanged. T14 runs it.
 14. T13 and T14 run the pylint structure checks of `gate.sh`.
+
+## Architect review amendments (binding, AFK G1 replacement, opus high)
+15. B1: T14 starts the `postgres-test` service (profile `test`), then runs `pytest tests/integration`, and runs `server/scripts/gate.sh` for the gate (it holds the pylint line). No `integration` service exists.
+16. B3: the `llm` command adds `-c 8192 --parallel 1 -t 3 --jinja` (Nanbeige config allows a 524288 context, which would exhaust the 3584 MB limit). `test_compose.py` asserts that `-c` is set.
+17. Model decision (architect, replaces the peer's request): the default stays Nanbeige4.3-3B, `Nanbeige/Nanbeige4.3-3B-GGUF:Q4_K_M`, on llama.cpp server (not Ollama: no library entry, and reports of broken `think:false`). The peer claim "no GGUF" is false: the official GGUF repo exists (BF16, Q8_0, Q6_K, Q4_K_M 2.79 GB). The llama.cpp tag must be at or after the merge of Nanbeige4.2 support (PR 25994). Whether 4.3 loads is **not verified**: same `model_type` as 4.2, so likely. Fallback with no code change: set `OTA_LOCAL_CHAT_HF` to a Qwen3-1.7B Q4_K_M GGUF (about 2.0 CPU, 2048 MB, not verified). No optional profile. Nanbeige has two loops (`num_loops 2`), so it is likely slower per token than a plain 3B model (estimate).
+18. T9 adds a pytest tool-call round trip with a fake chat endpoint that returns `tool_calls` (the current fake does not). Reason: tool calling is the risk of small models.
+19. The owner confirms at the first `docker compose up` that llama.cpp loads Nanbeige4.3 and that tool calls work with thinking off. If not, use the Qwen fallback. This goes into the user guide and the AFK report.

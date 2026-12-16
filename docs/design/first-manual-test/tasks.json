@@ -12,7 +12,8 @@
     "scripts/setup.sh",
     "server/pyproject.toml",
     "server/tests/test_setup_env.py",
-    ".gitignore"
+    ".gitignore",
+    "server/src/ota_server/setup_defaults.py"
    ],
    "agent": "python-lead"
   },
@@ -34,7 +35,8 @@
    "title": "Strict audit, write_transaction and route-list test",
    "size": "M",
    "depends_on": [
-    "T2"
+    "T2",
+    "T7"
    ],
    "issue": "#98",
    "done_when": "cd server && pytest tests/test_writes.py tests/test_route_list.py -q passes (failed audit insert rolls back and gives 503; any POST/PUT/PATCH/DELETE route without CSRF fails the test; dangerous routes need re-auth)",
@@ -274,7 +276,7 @@
     "T13"
    ],
    "issue": "#98",
-   "done_when": "cd server && ruff check . && ruff format --check . && mypy . && bandit -r src && pytest -q pass, integration tests pass with docker compose --profile test run --rm integration, and gh pr view --json body shows Closes #98, Closes #99, Closes #100 and a manual test plan",
+   "done_when": "cd server && ruff check . && ruff format --check . && mypy . && bandit -r src && pytest -q pass, integration tests pass with docker compose --profile test up -d postgres-test then pytest tests/integration --no-cov and server/scripts/gate.sh, and gh pr view --json body shows Closes #98, Closes #99, Closes #100 and a manual test plan",
    "files": [
     "docs/design/first-manual-test/delivery.md"
    ],
