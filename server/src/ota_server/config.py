@@ -2,7 +2,7 @@
 
 import os
 from functools import lru_cache
-from ipaddress import IPv4Address, IPv6Address, ip_address
+from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_address, ip_network
 from typing import Literal
 
 from dotenv import dotenv_values
@@ -16,6 +16,12 @@ def parse_clients(text: str) -> frozenset[IPv4Address | IPv6Address]:
     """Split on commas, strip, drop blanks, parse each as an IP (ValueError on a bad one)."""
     parts = (part.strip() for part in text.split(","))
     return frozenset(ip_address(part) for part in parts if part)
+
+
+def parse_networks(text: str) -> frozenset[IPv4Network | IPv6Network]:
+    """Comma list of IPs or CIDR ranges (ValueError on a bad one). A bare IP is a /32 or /128."""
+    parts = (part.strip() for part in text.split(","))
+    return frozenset(ip_network(part, strict=False) for part in parts if part)
 
 
 class Settings(BaseSettings):
@@ -45,6 +51,20 @@ class Settings(BaseSettings):
     # Admin login: argon2id hash of the password (made by ota-admin-hash). Checked by mount_web.
     admin_password_hash: str = ""
     web_cookie_secure: bool = False
+    # Reverse proxies whose X-Forwarded-* headers are believed: IPs or CIDR ranges. Plain str.
+    web_trusted_proxies: str = ""
+    # Failed logins (all IPs together) that start the global lock. 0 turns the global lock off.
+    web_login_global_limit: int = Field(default=20, ge=0, le=1000)
+
+    @field_validator("web_trusted_proxies")
+    @classmethod
+    def _check_proxies(cls, value: str) -> str:
+        parse_networks(value)
+        return value
+
+    @property
+    def trusted_proxies(self) -> frozenset[IPv4Network | IPv6Network]:
+        return parse_networks(self.web_trusted_proxies)
 
     @field_validator("web_allowed_clients")
     @classmethod

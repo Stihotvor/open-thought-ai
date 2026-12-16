@@ -47,8 +47,9 @@ class _Bucket:
 class LoginThrottle:
     """Thread-safe throttle keyed by peer IP, with an injected clock."""
 
-    def __init__(self, clock: Callable[[], float]) -> None:
+    def __init__(self, clock: Callable[[], float], global_limit: int = GLOBAL_FAILS) -> None:
         self._clock = clock
+        self._global_limit = global_limit
         self._lock = threading.Lock()
         self._ips: dict[str, _Bucket] = {}
         self._global = _Bucket()
@@ -109,7 +110,9 @@ class LoginThrottle:
                 self._ips[ip] = bucket
                 bucket.inflight = max(0, bucket.inflight - 1)
                 ip_hit = bucket.fail(now, IP_FAILS, IP_WINDOW, IP_LOCK)
-            global_hit = self._global.fail(now, GLOBAL_FAILS, GLOBAL_WINDOW, GLOBAL_LOCK)
+            global_hit = self._global_limit > 0 and self._global.fail(
+                now, self._global_limit, GLOBAL_WINDOW, GLOBAL_LOCK
+            )
             if global_hit:
                 return "global_lock"
             return "ip_lock" if ip_hit else "none"

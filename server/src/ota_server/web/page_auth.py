@@ -97,15 +97,15 @@ def _login_page(
     """The form with a fresh double-submit token, in the page and in a cookie."""
     token = secrets.token_urlsafe(32)
     response = render(request, "login.html", "Log in", status, login_token=token, message=message)
-    put_cookie(response, state, LOGIN_CSRF_COOKIE, token, LOGIN_URL)
+    put_cookie(response, state, LOGIN_CSRF_COOKIE, token, LOGIN_URL, request)
     return _with_retry(response, wait)
 
 
-def _signed_in(state: AuthState, session: Session, target: str) -> Response:
+def _signed_in(request: Request, state: AuthState, session: Session, target: str) -> Response:
     """303 with the new session cookie. The login token cookie is dropped."""
     response = RedirectResponse(target, status_code=303)
-    put_cookie(response, state, SESSION_COOKIE, session.id, "/")
-    drop_cookie(response, state, LOGIN_CSRF_COOKIE, LOGIN_URL)
+    put_cookie(response, state, SESSION_COOKIE, session.id, "/", request)
+    drop_cookie(response, state, LOGIN_CSRF_COOKIE, LOGIN_URL, request)
     return response
 
 
@@ -131,12 +131,12 @@ async def login_submit(request: Request) -> Response:
     old = request.cookies.get(SESSION_COOKIE)
     if old:
         state.sessions.delete(old)
-    return _signed_in(state, state.sessions.create(), "/")
+    return _signed_in(request, state, state.sessions.create(), "/")
 
 
-def _logged_out(state: AuthState) -> Response:
+def _logged_out(request: Request, state: AuthState) -> Response:
     response = RedirectResponse(LOGIN_URL, status_code=303)
-    drop_cookie(response, state, SESSION_COOKIE, "/")
+    drop_cookie(response, state, SESSION_COOKIE, "/", request)
     return response
 
 
@@ -145,7 +145,7 @@ async def logout(request: Request, session: Session = Depends(require_session)) 
     state = auth_state(request)
     state.sessions.delete(session.id)
     await record(state, "logout", client_ip(request))
-    return _logged_out(state)
+    return _logged_out(request, state)
 
 
 def _reauth_page(
@@ -180,7 +180,7 @@ async def reauth_submit(request: Request, session: Session = Depends(require_ses
         return _reauth_page(request, target, 401, message=BAD_PASSWORD)
     fresh = state.sessions.rotate(session.id)
     if fresh is None:
-        return _logged_out(state)
+        return _logged_out(request, state)
     state.sessions.mark_reauth(fresh.id)
     await record(state, "reauth_ok", ip)
-    return _signed_in(state, fresh, target)
+    return _signed_in(request, state, fresh, target)

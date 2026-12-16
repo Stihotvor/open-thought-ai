@@ -34,3 +34,37 @@ def test_empty_default() -> None:
 def test_voice_fields_are_gone() -> None:
     for name in ("language", "volume", "tts_voice"):
         assert name not in Settings.model_fields
+
+
+def test_bad_trusted_proxy_stops_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OTA_WEB_TRUSTED_PROXIES", "10.0.0.x")
+    with pytest.raises(ValueError):
+        load()
+
+
+def test_trusted_proxies_default_empty_and_cidr(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("OTA_WEB_TRUSTED_PROXIES", raising=False)
+    assert load().trusted_proxies == frozenset()
+    monkeypatch.setenv("OTA_WEB_TRUSTED_PROXIES", "10.0.0.0/24, fd00::1")
+    assert len(load().trusted_proxies) == 2
+
+
+def test_global_limit_default_20(monkeypatch: pytest.MonkeyPatch) -> None:
+    from ota_server.web.auth_throttle import LoginThrottle
+
+    monkeypatch.delenv("OTA_WEB_LOGIN_GLOBAL_LIMIT", raising=False)
+    assert load().web_login_global_limit == 20
+    t = LoginThrottle(lambda: 1.0)
+    results = [t.record_failure(f"1.1.{i // 200}.{i % 200}") for i in range(20)]
+    assert results[-1] == "global_lock"
+
+
+def test_global_limit_zero_turns_lock_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    from ota_server.web.auth_throttle import LoginThrottle
+
+    monkeypatch.setenv("OTA_WEB_LOGIN_GLOBAL_LIMIT", "0")
+    limit = load().web_login_global_limit
+    t = LoginThrottle(lambda: 1.0, limit)
+    results = [t.record_failure(f"2.2.2.{i}") for i in range(50)]
+    assert "global_lock" not in results
+    assert t.check("9.9.9.9") == 0

@@ -11,6 +11,7 @@ from starlette.responses import Response
 
 from .auth_sessions import Session
 from .auth_state import AuthState
+from .client import ClientInfo, client_info
 
 log = logging.getLogger(__name__)
 MAX_FORM_BYTES = 4096
@@ -26,20 +27,40 @@ def auth_state(request: Request) -> AuthState:
     return state
 
 
+def request_client(request: Request) -> ClientInfo:
+    """Address, scheme and host; forwarded values count only from a trusted proxy."""
+    return client_info(request, getattr(request.app.state, "web_trusted_proxies", ()))
+
+
 def client_ip(request: Request) -> str:
-    """The TCP peer. X-Forwarded-For is never read."""
-    return request.client.host if request.client else "unknown"
+    """The client address: the TCP peer, or the forwarded one when the peer is trusted."""
+    return request_client(request).ip
 
 
-def put_cookie(response: Response, state: AuthState, name: str, value: str, path: str) -> None:
-    response.set_cookie(
-        name, value, path=path, httponly=True, samesite="strict", secure=state.cookie_secure
+def _secure(state: AuthState, request: Request | None) -> bool:
+    return state.cookie_secure or (
+        request is not None and request_client(request).scheme == "https"
     )
 
 
-def drop_cookie(response: Response, state: AuthState, name: str, path: str) -> None:
+def put_cookie(
+    response: Response,
+    state: AuthState,
+    name: str,
+    value: str,
+    path: str,
+    request: Request | None = None,
+) -> None:
+    response.set_cookie(
+        name, value, path=path, httponly=True, samesite="strict", secure=_secure(state, request)
+    )
+
+
+def drop_cookie(
+    response: Response, state: AuthState, name: str, path: str, request: Request | None = None
+) -> None:
     response.delete_cookie(
-        name, path=path, httponly=True, samesite="strict", secure=state.cookie_secure
+        name, path=path, httponly=True, samesite="strict", secure=_secure(state, request)
     )
 
 
@@ -96,7 +117,8 @@ def origin_allowed(host: str | None, origin: str | None, referer: str | None) ->
 
 def origin_ok(request: Request) -> bool:
     headers = request.headers
-    return origin_allowed(headers.get("host"), headers.get("origin"), headers.get("referer"))
+    host = request_client(request).host or None
+    return origin_allowed(host, headers.get("origin"), headers.get("referer"))
 
 
 async def record(state: AuthState, event: str, ip: str, **detail: str | int) -> None:
