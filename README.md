@@ -26,9 +26,10 @@ cd server && OTA_TEST_DATABASE_URL=postgresql+psycopg://postgres:test@127.0.0.1:
   uv run pytest tests/integration --no-cov
 ```
 
-Status: design phase. See [docs/](docs/) and the GitHub Project board.
+Status: the server, the firmware and the web pages are built. The first manual test with a real device is next. Start with the [user guide](docs/guides/user-guide.md).
 
 ## Docs
+- [User guide](docs/guides/user-guide.md)
 - [Requirements](docs/design/mvp/requirements.md)
 - [Architecture](docs/architecture.md)
 - [Local speech server](docs/guides/speech-server.md)

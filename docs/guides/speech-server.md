@@ -6,8 +6,40 @@ It costs nothing to run: no cloud account, no per-call price.
 We use [speaches](https://github.com/speaches-ai/speaches) (MIT). It gives an OpenAI-compatible
 API for speech to text (STT, faster-whisper) and text to speech (TTS).
 
-Status: tested with speaches 0.8.3 on 2026-11-26: Piper TTS and Whisper STT work over HTTP
+Status of the manual path: tested with speaches 0.8.3 on 2026-11-26: Piper TTS and Whisper STT work over HTTP
 (a Polish phrase went through TTS, then STT, and came back exact). Not yet tested with a device turn.
+
+## Compose stack (default)
+The compose file starts speaches and the chat model for you. Use this path first. The manual steps below are for a separate speech host.
+Both services are in the profile `local`. `scripts/setup.sh` sets `COMPOSE_PROFILES=local`.
+- `speaches` serves STT and TTS on the fixed address `172.29.77.10`. The image tag is `0.8.3-cpu`.
+- `llm` runs llama.cpp on `172.29.77.11`. The image tag is `server-b11146`. The model is `Nanbeige/Nanbeige4.3-3B-GGUF:Q4_K_M`, with the alias `nanbeige4.3-3b`.
+- The server reaches both over plain `http`. `OTA_ALLOW_INSECURE_MODEL_ENDPOINT=1` allows this for a private IP.
+
+Model ids:
+- STT: `Systran/faster-whisper-small`.
+- TTS voices: `speaches-ai/piper-en_US-amy-medium`, `speaches-ai/piper-pl_PL-darkman-medium` and `speaches-ai/piper-uk_UA-ukrainian_tts-medium`. All three ids exist on Hugging Face.
+
+Not verified live: the model load, the preload setting `PRELOAD_MODELS` and the cache path. The llama.cpp tag is 993 commits after the Nanbeige4.2 merge. The owner confirms the model load and tool calls in the first manual test. If the chat model does not load, set `OTA_LOCAL_CHAT_HF` in `.env` to another GGUF repo.
+
+Settings for the voice path:
+- `OTA_TURN_DEADLINE_S` is the time limit of one turn in seconds. The default is 8. Setup writes 30 for CPU models.
+- `OTA_TTS_VOICE_EN`, `OTA_TTS_VOICE_PL` and `OTA_TTS_VOICE_UK` name the Piper voice for each language, for example `amy`. The server uses them only when the `voice` setting is empty. A set `voice` wins.
+- The earlier research found that the Ukrainian voice `ukrainian_tts-medium` misses phonemes. Try `lada-x_low` if STT fails on it.
+
+### Resource budget
+These are limits, not measurements.
+
+| service | cpus | mem MB |
+|---|---|---|
+| server | 0.5 | 256 |
+| postgres | 0.3 | 256 |
+| speaches | 1.5 | 1536 |
+| llm | 3.0 | 3584 |
+| total | 5.3 | 5632 |
+
+The one-shot services (`db-setup`, `migrate`, `firmware`) run first and exit. Without the profile `local` the total is 0.8 CPU and 512 MB.
+The old budget was 1.2 CPU and 1800 MB. The local stack is about three times larger. Measure with `docker stats` during a turn. Change the limits with `OTA_SPEACHES_CPUS`, `OTA_SPEACHES_MEM`, `OTA_LLM_CPUS` and `OTA_LLM_MEM` in `.env`.
 
 ## 1. Pick the host
 - A laptop or a home server on the same LAN as the open-thought-ai server.

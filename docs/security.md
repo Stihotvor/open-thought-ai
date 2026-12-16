@@ -11,6 +11,7 @@ Threat model: a home LAN with guests and IoT devices, family members including c
 - NVS encryption: OFF in M1 and M2 (owner decision via the architect, 2026-11-15: a dev board, and no irreversible eFuse burn without owner approval). The Wi-Fi password and the device token are in plain NVS. Anyone with USB access can read them with `esptool read_flash`. Mitigation: "regenerate token" in the UI, then reprovision. The `nvs_keys` partition is reserved for it.
 - Release gate: before any non-dev use, decide HMAC-based NVS encryption (eFuse key burn), flash encryption and USB-JTAG disable together, and document the residual risk.
 - Erase the flash (`idf.py erase-flash`) before the first flash of this firmware and before you flash other firmware on a shared dev board: other firmware can read our NVS.
+- The web flasher (`/flasher`) writes the firmware over USB from the browser. It does not use the network to the device. Tick "Erase first" and choose "Erase device" for the first flash. The saved Wi-Fi password and token are in plain NVS, so other firmware can read them.
 - No OTA. The device runs only what was flashed by USB.
 
 ## Transport
@@ -18,18 +19,23 @@ Threat model: a home LAN with guests and IoT devices, family members including c
 - `ws://` exposes the token and voice audio on the LAN. Accepted for the MVP. `wss://` (with a RAM spike test in M2) is required before any non-LAN use.
   - Known effect (M2 review): a LAN attacker who sniffs the token can connect as the device. The server then replaces the real session with close 4000, and the device stops until it is set up again. A forged close frame can do the same without the token. `wss://` with server certificate checks closes both gaps.
 - Device input limits (M2): the device refuses JSON deeper than 4 levels before it parses, text frames over 1 KB, and messages with a bad turn id. It echoes a tool call id only when it needs no JSON escape. It logs server strings cut to 32 characters.
-- Token: ≥ 32 random bytes, hash stored on the server, "regenerate token" in the UI (then reprovision by the button gesture).
+- Token: ≥ 32 random bytes, hash stored on the server. "Regenerate token" on the Device page needs a re-auth. The new token shows once and is never stored or logged. The server stores only its hash, in the same transaction as the audit row. The live device socket closes. Then reprovision by the button gesture.
 - Auth failures throttled per IP (5 per minute) and logged.
 - Limits: text frame 1 KB, audio frame 3.2 KB, 30 s audio per turn, 5 s pre-auth and hello deadlines.
 
 ## Web UI
 - Admin password stored as an argon2id hash in `.env` (`OTA_ADMIN_PASSWORD_HASH`, made by `ota-admin-hash`). The server refuses to start with the web on and no valid hash.
 - Login rate limit and lockout: 5 failures per client IP in 5 minutes lock that IP for 15 minutes. 20 failures in 15 minutes lock all logins for 15 minutes. State is in memory and resets on restart.
+- Trusted proxies: `OTA_WEB_TRUSTED_PROXIES` lists proxy IPs or ranges. The default is empty. The server reads `X-Forwarded-For`, the scheme and the host only when the TCP peer is in the list. It takes the right-most address that is not trusted. The allowlist, the throttle, the cookie `Secure` flag and the Origin check use that address. A bad entry stops the start.
+- Global login lock: `OTA_WEB_LOGIN_GLOBAL_LIMIT` sets the failures in 15 minutes that lock all logins. The default is 20. The value 0 turns the global lock off.
+- Break-glass unlock: `docker compose exec server ota-admin-unlock` writes a file in a private memory directory (`/run/ota`). The next login attempt clears the locks and deletes the file. There is no route and no listener. Only someone with Docker access can do it. The server writes the audit event `admin_unlocked`. This one event does not block the unlock when the audit insert fails.
 - Session in memory, 256-bit id. Cookie `HttpOnly`, `SameSite=Strict`, `Secure` when `OTA_WEB_COOKIE_SECURE=true`. Idle 30 minutes, absolute 8 hours. A new id on login and on re-auth.
 - CSRF token on every state-changing route, plus `Origin` check. The login form uses a double-submit cookie.
 - Jinja autoescape on, no `|safe`. CSP and security headers (`form-action 'self'`).
-- Re-enter the password for dangerous actions (`require_recent_auth`, valid 5 minutes). The write forms that use it come later: add MCP server, change secret headers, disable `confirm`, forget everything, regenerate token.
-- Audit log table `admin_audit` for login, logout, lockout, re-auth and CSRF rejections. Without a database, events go to the server log. Write forms must fail closed when the audit insert fails (later issue).
+- Re-enter the password for dangerous actions (`require_recent_auth`, valid 5 minutes). Today this covers regenerate token and delete stale tool. The forms to add an MCP server, change secret headers, disable `confirm` and forget everything do not exist yet.
+- Write routes: the settings form, regenerate token and delete stale tool. Each needs a session, a CSRF token and a matching `Origin`. A test fails when a write route lacks CSRF. Each write and its audit row share one transaction. When the audit insert fails, the write rolls back and the page answers 503.
+- Audit log table `admin_audit` for login, logout, lockout, re-auth, CSRF rejections, `settings_changed`, `token_regenerated`, `tool_deleted` and `admin_unlocked`. The detail holds fixed keys only (changed column names, tool id), never a value. Without a database, login events go to the server log. Write forms fail closed when the audit insert fails.
+- Flasher page: `/flasher` needs a login and has its own CSP (`default-src 'none'`, `script-src 'self'`, `style-src 'self'`, `connect-src 'self'`). `/firmware/<name>` serves only `manifest.json` and `merged.bin` after login. The vendored flasher script needs no `unsafe-inline` in Chrome and Edge. Its log console may lose some styling. We have not run it in a real browser.
 - The peer allowlist from #35 stays the first check.
 
 ## MCP hub and tools
@@ -75,5 +81,6 @@ Threat model: a home LAN with guests and IoT devices, family members including c
 - Memory is written only from user turns.
 - Data that leaves the LAN: with a cloud provider (the default is the Mistral API), the voice audio, transcripts, replies and memory facts in the prompt go to that provider. Free tiers may keep this data or train on it. For a child-use device, prefer local providers (Parakeet STT and Piper TTS, see research/m3-audio-probe.md). The web UI shows which provider each role uses.
 - Logs never contain the token, `Authorization`, secret header values, model keys, or provider error bodies. Transcripts are logged only at DEBUG.
+- `.env`, `.env.migrate` and `.env.setup` are mode 600 and git-ignored. The server gets only `.env` (the app database role). The owner and admin URLs never reach it. The local model services run on a fixed private subnet with plain `http`, and the insecure flag allows it.
 - `.env` is mode 600 and git-ignored. CI runs a secret scan. `.env.example` has placeholders only.
 - Security events are logged: auth failures, session replacements, admin changes, tool calls, confirmations.

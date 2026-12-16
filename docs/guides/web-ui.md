@@ -24,7 +24,7 @@ Put the hash in `.env` as `OTA_ADMIN_PASSWORD_HASH=<hash>`. With `OTA_WEB_ENABLE
 
 Open `/login` and enter the password. The session ends after 30 minutes without use or after 8 hours. A server restart ends all sessions and clears the lockout counters.
 
-After 5 wrong passwords from one address in 5 minutes, that address waits 15 minutes. After 20 wrong passwords from all addresses in 15 minutes, all logins wait 15 minutes. The answer is 429 with `Retry-After`. A correct password during a lock does not log in.
+After 5 wrong passwords from one address in 5 minutes, that address waits 15 minutes. After 20 wrong passwords from all addresses in 15 minutes, all logins wait 15 minutes. Set `OTA_WEB_LOGIN_GLOBAL_LIMIT` to change the 20. The value 0 turns the global lock off. The answer is 429 with `Retry-After`. A correct password during a lock does not log in.
 
 Set `OTA_WEB_COOKIE_SECURE=true` when you serve the pages over HTTPS. Without TLS, send the pages only over a trusted network or an SSH tunnel. The server logs a warning when the flag is off and the allowlist holds a non-loopback address.
 
@@ -33,10 +33,10 @@ Every login, failure, lockout, logout and re-auth writes a row to `admin_audit` 
 ## Access from another machine
 The peer allowlist is still the first check. To open the pages from your LAN, add the LAN address of your browser machine to `OTA_WEB_ALLOWED_CLIENTS`. Then log in. An SSH tunnel to `127.0.0.1:8000` also works and needs no change.
 
-Do not add a whole network. Do not run the pages behind a reverse proxy on the same host: every remote client would look local to the guard.
+Do not add a whole network. For a reverse proxy, see "Proxy in front of the pages" below.
 
 ## Stale tools
-The server writes the live MCP tools into the database once a day. The Tools page shows "stale" for a stored tool that the server has not listed for 30 days, and "not live" for one that is missing now. The admin deletes stale tools after #36. A tool whose schema changes is switched off in the database.
+The server writes the live MCP tools into the database once a day. The Tools page shows "stale" for a stored tool that the server has not listed for 30 days, and "not live" for one that is missing now. The admin deletes a stale tool on the Tools page. The delete needs a re-auth and a CSRF token. The server refuses to delete a live tool or a device tool. A tool whose schema changes is switched off in the database.
 
 ## Workers
 Run one worker only. The pool budget is 3 connections for web pages and 1 for the retention job. More workers break this budget.
@@ -71,9 +71,45 @@ We ran this check on 2026-12-01 (see `docs/design/web-pages/qa/results.md`, QA-0
 
 Warning: do not trust other containers on the same Docker host. Docker masquerades their requests to the gateway address. They get 200 when the gateway is in the list.
 
-## Do not put the pages behind a proxy
-The guard trusts only the address of the TCP peer. A reverse proxy or a tunnel on the same host makes every remote client look like 127.0.0.1. The login is the second check, but keep the proxy off anyway.
-Start the server with `--no-proxy-headers` when you run `uvicorn` yourself. The Docker image already does this.
+## Pages and forms
+All pages need a login. Plain HTML forms do the writes. There is no JavaScript, except on the flasher page.
+- Status, History and MCP servers show data only.
+- Settings has an edit form for the language, voice, system prompt, volume, retention days, memory retention days and speech cap. The server reads these once at startup. The page shows "restart needed" after a save. Run `docker compose restart server`.
+- Device has "Regenerate token". It needs a re-auth. The new token shows once. Then reprovision the device.
+- Tools has "Delete" for stale tools. It needs a re-auth.
+- Flasher (`/flasher`) flashes the firmware over USB from Chrome or Edge. See [user-guide.md](user-guide.md).
+
+Every write adds a row to `admin_audit` in the same transaction. If the audit insert fails, the write fails and the page answers 503.
+
+## Break-glass unlock
+When the login lock holds and you cannot wait, run this on the host:
+
+```bash
+docker compose exec server ota-admin-unlock
+```
+
+The next login attempt clears the lock.
+
+## Proxy in front of the pages
+The guard trusts the address of the TCP peer. A reverse proxy on the same host makes every remote client look like the proxy. To fix this, name the proxy as trusted. Then the server reads the client address from `X-Forwarded-For`.
+1. Put a TLS proxy in front of the server. It must set `X-Forwarded-For`, `X-Forwarded-Proto` and `Host`.
+2. Set `OTA_WEB_TRUSTED_PROXIES` to the IP address of the proxy, as the server sees it.
+3. Keep `--no-proxy-headers` on `uvicorn`. The Docker image already sets it. The server does its own check.
+4. Set `OTA_WEB_ALLOWED_CLIENTS` to the addresses of the real clients, not of the proxy.
+5. Restart the stack.
+
+The recipe, with an example proxy address:
+
+```env recipe
+OTA_WEB_ENABLED=true
+OTA_WEB_TRUSTED_PROXIES=192.168.1.10
+OTA_WEB_ALLOWED_CLIENTS=127.0.0.1,::1,192.168.1.50
+OTA_WEB_COOKIE_SECURE=true
+OTA_WEB_LOGIN_GLOBAL_LIMIT=20
+```
+
+The list takes IP addresses and ranges (CIDR), IPv4 and IPv6. The default is empty. A bad entry stops the start. The server takes the right-most address in `X-Forwarded-For` that is not trusted. If the header is empty or bad, it uses the TCP peer. A request from a peer that is not in the list cannot forge the header.
+This also gives the web flasher a secure page: Web Serial needs `https://` or `localhost`.
 
 ## Audit retention
 The server deletes old `admin_audit` rows once a day, after the conversation phase.
