@@ -27,6 +27,7 @@ from .auth_sessions import Session
 from .auth_state import MAX_VERIFIES, MAX_WAITERS, AuthState
 from .auth_throttle import GLOBAL_LOCK, IP_LOCK
 from .page_data import render
+from .unlock import consume_unlock
 
 public_router = APIRouter()
 session_router = APIRouter()
@@ -43,6 +44,13 @@ def _verify(state: AuthState, password: str) -> bool:
         return state.checker.verify(password)
 
 
+async def _break_glass(state: AuthState, ip: str) -> None:
+    """Only while a lock holds: a valid unlock file clears all throttle state (decision D6)."""
+    if state.throttle.is_locked(ip) and consume_unlock():
+        state.throttle.clear()
+        await record(state, "admin_unlocked", ip)  # never raises: a blocked audit must not block
+
+
 async def attempt(state: AuthState, ip: str, password: str) -> tuple[str, int]:
     """Rule 8: reserve an attempt, verify (threadpool, bounded), re-check the lock, decide.
 
@@ -50,6 +58,7 @@ async def attempt(state: AuthState, ip: str, password: str) -> tuple[str, int]:
     (by concurrent failures) refuses even a matching password."""
     if state.verify_waiting >= MAX_VERIFIES + MAX_WAITERS:
         return "locked", 1
+    await _break_glass(state, ip)
     wait = state.throttle.begin(ip)
     if wait > 0:
         return "locked", wait

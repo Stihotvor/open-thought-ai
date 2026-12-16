@@ -61,6 +61,15 @@ class LoginThrottle:
         with self._lock:
             return len(self._ips)
 
+    def clear(self) -> None:
+        """Reset the global bucket and every IP bucket (break-glass unlock)."""
+        with self._lock:
+            self._global = _Bucket()
+            self._ips.clear()
+
+    def is_locked(self, ip: str) -> bool:
+        return self.check(ip) > 0
+
     def check(self, ip: str) -> int:
         """Seconds the caller must wait (0 means open)."""
         with self._lock:
