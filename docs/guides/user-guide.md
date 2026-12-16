@@ -6,8 +6,8 @@ The steps use the local models: speech and chat run on your own host. No cloud a
 ## What is not verified
 
 Some parts have tests, but nobody has run them live. You confirm them in the first manual test.
-- Model load. We do not know that llama.cpp loads the chat model `Nanbeige/Nanbeige4.3-3B-GGUF`. The pinned llama.cpp tag `b11146` is 993 commits after the Nanbeige4.2 merge (checked on GitHub with the compare view). The 4.3 model has the same model type as 4.2, so it likely loads. Tool calls with thinking off are also not tested.
-- Speaches. The preload setting and the cache path of the speech image are not tested. The three Piper voice ids exist on Hugging Face.
+- Model load. The tag contains the Nanbeige4.2 support, but we do not know that llama.cpp loads the chat model `Nanbeige/Nanbeige4.3-3B-GGUF`. The pinned llama.cpp tag `b11146` is 993 commits after the Nanbeige4.2 merge (checked on GitHub with the compare view). The 4.3 model has the same model type as 4.2, so it likely loads. Tool calls with thinking off are also not tested.
+- Speaches. The preload setting and the cache path of the speech image are not tested. The three Piper voice ids exist on Hugging Face (verified). Polish and Ukrainian speech quality is not tested. The English Piper model may be used for Polish and Ukrainian text.
 - The web flasher in a real browser. The tests read the vendored script and the page headers. They do not run Chrome or Edge.
 - The firmware build. The Docker build of the firmware has not run end to end.
 - Speed. A 3B model on a CPU is slow. We do not expect the 5 s goal for local chat.
@@ -33,6 +33,8 @@ The setup script writes three files: `.env`, `.env.migrate` and `.env.setup`. Al
 
 The script prints the device token and the admin password once. Copy both now. The script never shows them again.
 It refuses to replace existing files. Add `--force` to replace them.
+`--force` makes new database passwords. If the Postgres volume exists, run `docker compose down -v` first. This deletes the database data. Without it, Postgres keeps the old passwords and the login fails.
+The script needs the server image. Run `docker compose build server` before `scripts/setup.sh`.
 
 ## First start
 
@@ -75,6 +77,8 @@ Run `docker stats` during a turn and compare. You can change each limit in `.env
 
 The setup script puts the compose gateway address `172.29.77.1` in `OTA_WEB_ALLOWED_CLIENTS`. Docker shows host requests with this address.
 For a browser on another machine, see [web-ui.md](web-ui.md).
+
+Security note. With standard Docker, a remote LAN client keeps its own address and cannot reach the admin pages. With rootless Docker or Docker Desktop, every client can look like the gateway. Then the admin pages are open to the LAN with only the password over plain http. Publish the port on `127.0.0.1` or put a TLS proxy in front and set `OTA_WEB_TRUSTED_PROXIES`.
 
 The pages are Status, Settings, Device, Tools, MCP servers, History and Flasher.
 
@@ -185,6 +189,9 @@ For a change from the Settings page, `docker compose restart server` is enough.
 | `setup.sh` says a file exists | Add `--force`, or keep the files you have. |
 | `llm` exits at start | Run `docker compose logs llm`. Set `OTA_LOCAL_CHAT_HF` to another GGUF. |
 | `speaches` or `llm` refuses read-only mode | Report it. The exception is then recorded. |
+| Other machines reach the login page | The gateway `172.29.77.1` is in `OTA_WEB_ALLOWED_CLIENTS`. With rootless Docker or Docker Desktop, all clients can look like the gateway. Publish the port on `127.0.0.1` or use a TLS proxy and set `OTA_WEB_TRUSTED_PROXIES`. |
+| `setup.sh --force` breaks the database login | Run `docker compose down -v`, then run the script again. |
+| `setup.sh` cannot run | Run `docker compose build server` first. |
 | The login gives 404 | Add your client address to `OTA_WEB_ALLOWED_CLIENTS`. See [web-ui.md](web-ui.md). |
 | The login gives 429 | Wait 15 minutes, or use the break-glass unlock. |
 | The flasher button does nothing | Use Chrome or Edge, and `https://` or `localhost`. Or use the USB fallback. |

@@ -20,7 +20,9 @@ Model ids:
 - STT: `Systran/faster-whisper-small`.
 - TTS voices: `speaches-ai/piper-en_US-amy-medium`, `speaches-ai/piper-pl_PL-darkman-medium` and `speaches-ai/piper-uk_UA-ukrainian_tts-medium`. All three ids exist on Hugging Face.
 
-Not verified live: the model load, the preload setting `PRELOAD_MODELS` and the cache path. The llama.cpp tag is 993 commits after the Nanbeige4.2 merge. The owner confirms the model load and tool calls in the first manual test. If the chat model does not load, set `OTA_LOCAL_CHAT_HF` in `.env` to another GGUF repo.
+Verified on 2026-12-16 with the GitHub and Hugging Face APIs: the llama.cpp tag is 993 commits after the Nanbeige4.2 merge commit, so it contains the support. Other Polish voices: `gosia-medium`, `mc_speech-medium`, `mls_6892-low`. Other Ukrainian voice: `lada-x_low`.
+
+Not verified live: that the Nanbeige4.3 model loads and calls tools, the preload setting `PRELOAD_MODELS` and the cache path. The llama.cpp tag is 993 commits after the Nanbeige4.2 merge. The owner confirms the model load and tool calls in the first manual test. If the chat model does not load, set `OTA_LOCAL_CHAT_HF` in `.env` to another GGUF repo.
 
 Settings for the voice path:
 - `OTA_TURN_DEADLINE_S` is the time limit of one turn in seconds. The default is 8. Setup writes 30 for CPU models.

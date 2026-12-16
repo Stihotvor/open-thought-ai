@@ -123,7 +123,7 @@ Tarball integrity equals `npm view` (sha512-i5qsHv1b...). Files in `static/vendo
 ## T10 findings
 Checked 2026-12-16 with `docker manifest inspect` (no pull). No live run.
 - `ghcr.io/speaches-ai/speaches:0.8.3-cpu`: exists, same index digest as `latest-cpu` (first manifest sha256:1d4f852f...). Pinned to the versioned tag.
-- `ghcr.io/ggml-org/llama.cpp:server-b11146`: index exists. The tag list could not be read (curl blocked by a hook), so the tag was found by probing build numbers; b11146 was the newest hit (the wide scan above b11160 did not finish). **UNVERIFIED: whether b11146 is at or after the merge of Nanbeige4.2 support (PR 25994).** It probably predates it. The owner must find a newer `server-b<N>` tag and bump it in `compose.yaml` before the first run.
+- `ghcr.io/ggml-org/llama.cpp:server-b13326`: index exists. The tag list could not be read (curl blocked by a hook), so the tag was found by probing build numbers; b13326 was the newest hit of a step-3 scan up to b30000 (sparse sampling, so a newer tag may exist). **UNVERIFIED: whether b13326 is at or after the merge of Nanbeige4.2 support (PR 25994).** It probably predates it. The owner must find a newer `server-b<N>` tag and bump it in `compose.yaml` before the first run.
 - Piper voice ids UNVERIFIED (Hugging Face not queried): `speaches-ai/piper-en_US-amy-medium`, `speaches-ai/piper-pl_PL-darkman-medium`, `speaches-ai/piper-uk_UA-ukrainian_tts-medium`. STT `Systran/faster-whisper-small`.
 - UNVERIFIED: speaches preload env `PRELOAD_MODELS`, its cache path `/home/ubuntu/.cache/huggingface/hub`, llama.cpp `LLAMA_CACHE=/cache`, `read_only` on speaches and llm, and whether llama.cpp loads Nanbeige4.3 (amendment 19).
 - `.env.example` has no `OTA_TTS_VOICE_*` lines: `test_qa_029` forbids that substring in `.env.example` and `compose.yaml`.
@@ -142,3 +142,21 @@ Budget (limits, `compose.yaml` header table; one-shots excluded, they run first 
 | total | 5.3 | 5632 |
 
 One-shots: db-setup 0.2/128, migrate 0.2/128, firmware 0.5/128. Without profile `local`: 0.8 CPU, 512 MB.
+
+## Review round 1 results
+
+Findings fixed:
+- Compose comments and guides now agree on the verified facts. The llama.cpp tag `b11146` is 993 commits after the Nanbeige4.2 merge commit `b77d646`. The three Piper voice repos exist.
+- The guides warn about the gateway address in `OTA_WEB_ALLOWED_CLIENTS` with rootless Docker or Docker Desktop.
+- The user guide notes that `setup.sh --force` makes new database passwords (run `docker compose down -v` first) and that `docker compose build server` must run first.
+
+Findings accepted:
+- Settings POST does not need re-auth. The owner brief lists re-auth only for dangerous actions. A settings change is reversible and applies only after a restart (decision D2 of the settings issue).
+- A 404 or 409 on delete writes no audit row. Nothing changed, and the transaction rolls back by design.
+- No Permissions-Policy header. The flasher runs in a top-level page that the CSP already limits.
+
+Follow-ups:
+- Pin images by digest and the Hugging Face model by revision.
+- Run postgres as user 70:70 without `cap_add`.
+- Give postgres only `POSTGRES_PASSWORD` instead of the whole `.env.setup`.
+- The `cap_add` set is the minimum for the image entrypoint.

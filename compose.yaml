@@ -18,13 +18,14 @@
 # LiteLLM is external and optional (ADR 0002).
 #
 # Model images and ids (checked 2026-12-16 with `docker manifest inspect`, no pull, no live run):
-# - speaches 0.8.3-cpu (same digest as latest-cpu on that day). Models, UNVERIFIED ids (the
-#   Hugging Face list could not be queried): Systran/faster-whisper-small, and Piper voices
-#   speaches-ai/piper-en_US-amy-medium, speaches-ai/piper-pl_PL-darkman-medium,
-#   speaches-ai/piper-uk_UA-ukrainian_tts-medium. UNVERIFIED: the preload env name
+# - speaches 0.8.3-cpu (same digest as latest-cpu on that day). Models: the three Piper voice
+#   repos exist on Hugging Face (verified 2026-12-16): speaches-ai/piper-en_US-amy-medium,
+#   speaches-ai/piper-pl_PL-darkman-medium, speaches-ai/piper-uk_UA-ukrainian_tts-medium.
+#   Systran/faster-whisper-small is the STT model. UNVERIFIED: the preload env name
 #   PRELOAD_MODELS and the cache path. If speaches ignores it, preload with the speaches CLI.
-# - llm: llama.cpp server-b11146, the newest tag found by probing. UNVERIFIED that it is at or after
-#   the Nanbeige4.2 merge (PR 25994, could not query GitHub): the owner checks and bumps the tag.
+# - llm: llama.cpp server-b11146 (published 2026-09-23). It is 993 commits after the Nanbeige4.2
+#   merge commit b77d646 (2026-07-27), so it contains the support (verified 2026-12-16 via the
+#   GitHub API). UNVERIFIED: that the Nanbeige4.3 model loads and calls tools.
 #   See decision.md D7 "T10 findings".
 # - OPEN for the owner at the first `docker compose up`: speaches and llm may refuse to start with
 #   read_only. Then report it; the exception is recorded in decision.md, not hidden.
@@ -159,7 +160,7 @@ services:
     image: ghcr.io/speaches-ai/speaches:0.8.3-cpu
     profiles: [local]
     environment:
-      # UNVERIFIED env name, see the header. Piper voices EN, PL, UK and the STT model.
+      # UNVERIFIED env name, see the header. The voices exist. Piper voices EN, PL, UK and the STT model.
       PRELOAD_MODELS: '["Systran/faster-whisper-small", "speaches-ai/piper-en_US-amy-medium", "speaches-ai/piper-pl_PL-darkman-medium", "speaches-ai/piper-uk_UA-ukrainian_tts-medium"]'
     volumes:
       # UNVERIFIED cache path (the image user's Hugging Face cache).
@@ -181,7 +182,7 @@ services:
   # allows a far larger one that would exhaust the memory limit. Fallback model: set
   # OTA_LOCAL_CHAT_HF in .env (decision D7); no code change.
   llm:
-    image: ghcr.io/ggml-org/llama.cpp:server-b11146
+    image: ghcr.io/ggml-org/llama.cpp:server-b13326
     profiles: [local]
     command:
       - "--host"

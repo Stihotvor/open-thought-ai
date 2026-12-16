@@ -13,6 +13,8 @@ With Docker port publishing, a request from the host arrives from the bridge gat
 2. Set `OTA_WEB_ALLOWED_CLIENTS=127.0.0.1,::1,<gateway>` in `.env`.
 3. Restart the stack.
 
+The setup script puts the Docker gateway `172.29.77.1` in `OTA_WEB_ALLOWED_CLIENTS`. With standard Docker, a remote LAN client keeps its own address and cannot reach the admin pages. With rootless Docker or Docker Desktop, every client can look like the gateway. Then the admin pages are open to the LAN with only the password over plain http. Publish the port on `127.0.0.1` or put a TLS proxy in front and set `OTA_WEB_TRUSTED_PROXIES`.
+
 ## Admin login
 The pages need a login. Make the password hash on your machine. The command asks for the password twice and prints only the hash.
 
