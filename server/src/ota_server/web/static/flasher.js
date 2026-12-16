@@ -7,10 +7,8 @@ if (!("serial" in navigator)) {
 }
 const erase = document.getElementById("erase-first");
 const hint = document.getElementById("erase-hint");
-const button = document.querySelector("esp-web-install-button");
-if (erase && hint && button) {
+if (erase && hint) {
   erase.addEventListener("change", () => {
     hint.hidden = !erase.checked;
-    button.toggleAttribute("data-erase-first", erase.checked);
   });
 }

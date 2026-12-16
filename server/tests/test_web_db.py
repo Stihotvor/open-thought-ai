@@ -131,11 +131,11 @@ def test_one_engine_for_many_requests(monkeypatch: pytest.MonkeyPatch) -> None:
     web_db._engine.cache_clear()
     cfg = DbSettings(device_id="test", database_url=SecretStr("postgresql+psycopg://u:p@h/d"))
     for _ in range(20):
-        web_db._connect(cfg)
+        web_db.connect(cfg)
     assert built == [("postgresql+psycopg://u:p@h/d", web_db.WEB_CONNECT_TIMEOUT_S)]
     web_db._engine.cache_clear()
 
 
 def test_connect_without_url_is_a_value_error() -> None:
     with pytest.raises(ValueError):
-        web_db._connect(settings())
+        web_db.connect(settings())

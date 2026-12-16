@@ -1,4 +1,4 @@
-"""Audit trail of the admin login (decision rule 11). Writing never raises.
+"""Audit trail of the admin login (decision rule 11). `record` never raises; `record_strict` does.
 
 On a missing database URL or any error the event goes to the log instead: event name and
 IP only, plus the error class name. No URL, SQL, secret or error message is logged.

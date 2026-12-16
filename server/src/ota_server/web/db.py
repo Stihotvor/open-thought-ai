@@ -40,14 +40,18 @@ def _engine(url: str) -> Engine:
     return build_engine(url, WEB_CONNECT_TIMEOUT_S)
 
 
-def _connect(settings: DbSettings) -> Connection:
+def connect(settings: DbSettings) -> Connection:
     if settings.database_url is None:
         raise ValueError("OTA_DATABASE_URL is not set")
     return _engine(settings.database_url.get_secret_value()).connect()
 
 
-def unavailable() -> HTTPException:
-    return HTTPException(status_code=503, detail="Database unavailable")
+def db_settings() -> DbSettings:
+    return DbSettings()  # type: ignore[call-arg]  # values come from the environment
+
+
+def unavailable(detail: str = "Database unavailable") -> HTTPException:
+    return HTTPException(status_code=503, detail=detail)
 
 
 def _open(settings: DbSettings, connect: Connect) -> Connection:
@@ -66,7 +70,7 @@ def _open(settings: DbSettings, connect: Connect) -> Connection:
 def db_conn(
     settings: DbSettings,
     *,
-    connect: Connect = _connect,
+    connect: Connect = connect,
     sem: threading.BoundedSemaphore = SEMAPHORE,
 ) -> Iterator[Connection]:
     """Yield a connection inside a READ ONLY transaction. Database errors give a 503."""

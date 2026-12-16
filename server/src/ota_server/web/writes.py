@@ -14,8 +14,9 @@ from sqlalchemy import Connection, text
 
 from ..db.settings import DbSettings
 from .auth_deps import client_ip, require_csrf, require_recent_auth, require_session
-from .db import _connect as connect_database
-from .page_data import db_settings
+from .db import connect as connect_database
+from .db import db_settings
+from .db import unavailable as db_unavailable
 
 log = logging.getLogger(__name__)
 
@@ -34,7 +35,7 @@ dangerous_deps = [*write_deps, Depends(require_recent_auth)]
 
 
 def unavailable() -> HTTPException:
-    return HTTPException(status_code=503, detail=UNAVAILABLE_TEXT)
+    return db_unavailable(UNAVAILABLE_TEXT)
 
 
 def open_write(settings: DbSettings) -> Connection:

@@ -1,5 +1,6 @@
 """Login, logout and re-auth routes (decision rules 7, 8, 10, 11)."""
 
+import logging
 import secrets
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -32,6 +33,8 @@ from .unlock import consume_unlock
 public_router = APIRouter()
 session_router = APIRouter()
 
+log = logging.getLogger(__name__)
+
 LOGIN_CSRF_COOKIE = "ota_login_csrf"
 MAX_PASSWORD = 1024
 # The login error text shown to the user, not a credential.
@@ -48,7 +51,10 @@ async def _break_glass(state: AuthState, ip: str) -> None:
     """Only while a lock holds: a valid unlock file clears all throttle state (decision D6)."""
     if state.throttle.is_locked(ip) and consume_unlock():
         state.throttle.clear()
-        await record(state, "admin_unlocked", ip)  # never raises: a blocked audit must not block
+        try:
+            await record(state, "admin_unlocked", ip)
+        except Exception as exc:  # a failed audit must not block the unlock
+            log.warning("audit event=admin_unlocked not written (%s)", type(exc).__name__)
 
 
 async def attempt(state: AuthState, ip: str, password: str) -> tuple[str, int]:

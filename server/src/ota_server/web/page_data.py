@@ -11,12 +11,9 @@ from starlette.responses import Response
 from ..config import Settings
 from ..db.settings import DbSettings
 from .db import db_conn
+from .db import db_settings as db_settings
 
 Opener = Callable[[DbSettings], AbstractContextManager[Connection]]
-
-
-def db_settings() -> DbSettings:
-    return DbSettings()  # type: ignore[call-arg]  # values come from the environment
 
 
 def env_settings(request: Request) -> Settings:

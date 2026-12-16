@@ -1,6 +1,7 @@
 """Break-glass unlock (decision D6, amendment 10). Test values only."""
 
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -121,3 +122,18 @@ def test_cli_main_writes_file(udir: Path, capsys: pytest.CaptureFixture[str]) ->
     assert (udir / "unlock").stat().st_mode & 0o777 == 0o600
     assert capsys.readouterr().out.count("\n") == 1
     assert PASSWORD
+
+
+def test_fresh_file_accepted(udir: Path) -> None:
+    path = create_unlock(udir)
+    os.utime(path, (time.time() - 300, time.time() - 300))
+    assert consume_unlock(udir) is True
+    assert not path.exists()
+
+
+def test_stale_file_refused_and_removed(udir: Path) -> None:
+    path = create_unlock(udir)
+    old = time.time() - 11 * 60
+    os.utime(path, (old, old))
+    assert consume_unlock(udir) is False
+    assert not path.exists()

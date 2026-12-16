@@ -138,3 +138,9 @@ def test_flasher_blocked_for_other_peer(app: FastAPI, firmware: Path) -> None:
 def test_flasher_csp_header(app: FastAPI) -> None:
     response = session_client(app).get("/flasher")
     assert response.headers["content-security-policy"] == FLASHER_CSP
+
+
+def test_flasher_script_has_no_dead_erase_attribute() -> None:
+    script = (Path(__file__).parents[1] / "src/ota_server/web/static/flasher.js").read_text()
+    assert "data-erase-first" not in script
+    assert "hint.hidden = !erase.checked" in script

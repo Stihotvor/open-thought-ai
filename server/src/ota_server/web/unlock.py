@@ -2,12 +2,14 @@
 
 import os
 import stat
+import time
 from pathlib import Path
 
 UNLOCK_DIR = Path("/run/ota")
 UNLOCK_FILE = UNLOCK_DIR / "unlock"
 ENV_DIR = "OTA_UNLOCK_DIR"  # tests only: a directory in place of the tmpfs mount
 NAME = "unlock"
+UNLOCK_TTL_S = 600  # a file older than this is stale: refused and removed
 
 
 def unlock_dir() -> Path:
@@ -27,7 +29,9 @@ def create_unlock(directory: Path | None = None) -> Path:
 
 
 def consume_unlock(directory: Path | None = None) -> bool:
-    """True and the file removed when it is a regular 0600 file of this uid. Else False."""
+    """True and the file removed when it is a fresh regular 0600 file of this uid. Else False.
+
+    A file older than UNLOCK_TTL_S is removed and refused."""
     path = (directory if directory is not None else unlock_dir()) / NAME
     try:
         info = os.lstat(path)
@@ -37,8 +41,9 @@ def consume_unlock(directory: Path | None = None) -> bool:
         return False
     if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600:
         return False
+    stale = time.time() - info.st_mtime > UNLOCK_TTL_S
     try:
         path.unlink()
     except OSError:
         return False
-    return True
+    return not stale
