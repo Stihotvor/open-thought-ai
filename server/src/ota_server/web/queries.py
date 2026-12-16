@@ -11,7 +11,7 @@ CUT = 500  # characters shown per turn
 
 SETTINGS_SQL = (
     "SELECT language, voice, system_prompt, volume, retention_days, "
-    "memory_retention_days, speech_cap_s FROM settings"
+    "memory_retention_days, speech_cap_s, updated_at FROM settings"
 )
 _ACTIVITY = "coalesce(ended_at, started_at)"
 _LIST = f"SELECT id, started_at, ended_at, {_ACTIVITY} AS last_activity FROM conversation"  # nosec B608

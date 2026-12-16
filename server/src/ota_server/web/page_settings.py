@@ -1,12 +1,22 @@
-"""The Settings page: env values and the settings row, each with its source (rule 10)."""
+"""The Settings page: env values and the settings row, each with its source (rule 10).
 
-from fastapi import APIRouter, Depends, Request
+POST /settings edits the row (decision D5). The change applies after a restart.
+"""
+
+from collections.abc import Mapping
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import Connection
-from starlette.responses import Response
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import RedirectResponse, Response
 
 from ..config import Settings
 from ..db.settings import DbSettings
+from ..db.settings_write import update_settings
 from . import queries, views
+from .auth_deps import read_form
+from .forms import SettingsError, parse_settings_form
 from .page_data import (
     Opener,
     conn_factory,
@@ -15,8 +25,54 @@ from .page_data import (
     read,
     render,
 )
+from .writes import write_deps, write_transaction
 
 router = APIRouter()
+FORM_FIELDS = ("language", "voice", "volume", "retention_days", "memory_retention_days")
+
+
+def restart_needed(request: Request, row: Mapping[Any, Any] | None) -> bool:
+    """True when the row was saved after the values the server loaded at startup."""
+    loaded = getattr(getattr(request.app.state, "voice_settings", None), "updated_at", None)
+    saved = None if row is None else row.get("updated_at")
+    return loaded is not None and saved is not None and saved > loaded
+
+
+def form_values(row: Mapping[Any, Any] | None, submitted: Mapping[str, str]) -> dict[str, str]:
+    """Current row values, overridden by what was just submitted. No system prompt."""
+    base = {} if row is None else {n: str(row[n]) for n in FORM_FIELDS + ("speech_cap_s",)}
+    return {**base, **submitted}
+
+
+def show_page(
+    request: Request,
+    env: Settings,
+    db: DbSettings,
+    opener: Opener,
+    status: int = 200,
+    errors: tuple[str, ...] = (),
+    submitted: Mapping[str, str] | None = None,
+) -> Response:
+    def page(row: Mapping[Any, Any] | None, configured: bool) -> Response:
+        return render(
+            request,
+            "settings.html",
+            "Settings",
+            status,
+            view=views.build_settings_view(env, row),
+            configured=configured,
+            restart_needed=restart_needed(request, row),
+            values=form_values(row, submitted or {}),
+            prompt_length=0 if row is None else len(row["system_prompt"]),
+            errors=errors,
+        )
+
+    def fetch(conn: Connection) -> Mapping[Any, Any] | None:
+        return queries.fetch_settings(conn)
+
+    if db.database_url is None:
+        return page(None, False)
+    return read(request, "Settings", db, opener, fetch, lambda row: page(row, True))
 
 
 @router.get("/settings")
@@ -26,13 +82,36 @@ def settings(
     db: DbSettings = Depends(db_settings),
     opener: Opener = Depends(conn_factory),
 ) -> Response:
-    def fetch(conn: Connection) -> views.SettingsView:
-        return views.build_settings_view(env, queries.fetch_settings(conn))
+    return show_page(request, env, db, opener)
 
-    def show(view: views.SettingsView) -> Response:
-        return render(request, "settings.html", "Settings", view=view, configured=True)
 
-    if db.database_url is None:
-        view = views.build_settings_view(env, None)
-        return render(request, "settings.html", "Settings", view=view, configured=False)
-    return read(request, "Settings", db, opener, fetch, show)
+def save(request: Request, values: Mapping[str, str | int]) -> None:
+    """One transaction: update, then one audit row with the key names (none if no change)."""
+    detail: dict[str, str | int] = {}
+    with write_transaction(request, "settings_changed", detail) as conn:
+        changed = update_settings(conn, values)
+        if not changed:
+            raise HTTPException(status_code=303, detail="No change")
+        detail["keys"] = ",".join(changed)
+
+
+@router.post("/settings", dependencies=write_deps)
+async def save_settings(
+    request: Request,
+    env: Settings = Depends(env_settings),
+    db: DbSettings = Depends(db_settings),
+    opener: Opener = Depends(conn_factory),
+) -> Response:
+    form = await read_form(request)
+    try:
+        parsed = parse_settings_form(form)
+    except SettingsError as exc:
+        return await run_in_threadpool(
+            show_page, request, env, db, opener, 422, exc.messages, exc.submitted
+        )
+    try:
+        await run_in_threadpool(save, request, parsed.values())
+    except HTTPException as exc:
+        if exc.status_code != 303:
+            raise
+    return RedirectResponse("/settings", status_code=303)
