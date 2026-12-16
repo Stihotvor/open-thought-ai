@@ -1,6 +1,7 @@
 """Web pages T6: rules that hold on all five pages (escaping, secrets, template lint, headers)."""
 
 import json
+import re
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
@@ -31,6 +32,7 @@ CONV = uuid.UUID(int=9)
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 TEMPLATES = Path(__file__).resolve().parent.parent / "src/ota_server/web/templates"
 FORBIDDEN = ("|safe", "Markup(", "<script", "style=")
+SCRIPT_TAG = re.compile(r"<script type=\"module\" src=\"/static/[a-z0-9/._-]+\"></script>")
 PAGES = ("/", "/mcp", "/tools", "/settings", "/history", f"/history/{CONV}")
 
 
@@ -145,6 +147,7 @@ def test_no_secret_on_any_page() -> None:
 
 
 def lint(text: str) -> list[str]:
+    text = SCRIPT_TAG.sub("", text)  # an own module file under /static (flasher page, T12)
     return [bad for bad in FORBIDDEN if bad in text]
 
 
