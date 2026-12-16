@@ -1,0 +1,284 @@
+{
+ "tasks": [
+  {
+   "id": "T1",
+   "title": "ota-setup-env tool and scripts/setup.sh with tests",
+   "size": "M",
+   "depends_on": [],
+   "issue": "none",
+   "done_when": "cd server && pytest tests/test_setup_env.py -q passes (writes .env, .env.migrate, .env.setup mode 0600, refuses without --force, prints token and admin password once, DB passwords only in files)",
+   "files": [
+    "server/src/ota_server/setup_env.py",
+    "scripts/setup.sh",
+    "server/pyproject.toml",
+    "server/tests/test_setup_env.py",
+    ".gitignore"
+   ],
+   "agent": "python-lead"
+  },
+  {
+   "id": "T2",
+   "title": "Migration 0006: audit events and settings.device_token_sha256",
+   "size": "S",
+   "depends_on": [],
+   "issue": "#98",
+   "done_when": "cd server && pytest tests/integration/test_migration_0006.py -q passes on Postgres 16 (new events accepted, hash CHECK works, app role cannot UPDATE or DELETE admin_audit)",
+   "files": [
+    "server/src/ota_server/db/migrations/versions/0006_audit_events_device_token.py",
+    "server/tests/integration/test_migration_0006.py"
+   ],
+   "agent": "python-lead"
+  },
+  {
+   "id": "T3",
+   "title": "Strict audit, write_transaction and route-list test",
+   "size": "M",
+   "depends_on": [
+    "T2"
+   ],
+   "issue": "#98",
+   "done_when": "cd server && pytest tests/test_writes.py tests/test_route_list.py -q passes (failed audit insert rolls back and gives 503; any POST/PUT/PATCH/DELETE route without CSRF fails the test; dangerous routes need re-auth)",
+   "files": [
+    "server/src/ota_server/web/auth_audit.py",
+    "server/src/ota_server/web/writes.py",
+    "server/tests/test_writes.py",
+    "server/tests/test_route_list.py",
+    "server/src/ota_server/web/routes.py",
+    "server/src/ota_server/web/headers.py",
+    "server/src/ota_server/web/auth_deps.py"
+   ],
+   "agent": "python-lead"
+  },
+  {
+   "id": "T4",
+   "title": "Settings edit form and restart-needed banner",
+   "size": "M",
+   "depends_on": [
+    "T3",
+    "T12"
+   ],
+   "issue": "#98",
+   "done_when": "cd server && pytest tests/test_page_settings.py -q passes (validation limits, 303 redirect, one settings_changed audit row with key names only, banner when updated_at is newer)",
+   "files": [
+    "server/src/ota_server/web/page_settings.py",
+    "server/src/ota_server/web/forms.py",
+    "server/src/ota_server/db/settings_write.py",
+    "server/src/ota_server/web/templates/settings.html",
+    "server/tests/test_page_settings.py",
+    "server/src/ota_server/web/queries.py",
+    "server/src/ota_server/web/views.py",
+    "server/src/ota_server/web/routes.py",
+    "server/src/ota_server/web/headers.py"
+   ],
+   "agent": "python-lead"
+  },
+  {
+   "id": "T5",
+   "title": "TokenHolder, regenerate token route and gateway use",
+   "size": "M",
+   "depends_on": [
+    "T3",
+    "T12",
+    "T9",
+    "T4"
+   ],
+   "issue": "#98",
+   "done_when": "cd server && pytest tests/test_token_holder.py tests/test_page_device.py -q passes (hash and audit in one transaction, plaintext shown once and not logged, live socket closes, gateway reads holder on connect, 503 without DB, re-auth required)",
+   "files": [
+    "server/src/ota_server/hub/token_holder.py",
+    "server/src/ota_server/gateway.py",
+    "server/src/ota_server/main.py",
+    "server/src/ota_server/web/page_device.py",
+    "server/src/ota_server/web/templates/token.html",
+    "server/tests/test_token_holder.py",
+    "server/tests/test_page_device.py",
+    "server/src/ota_server/web/routes.py",
+    "server/src/ota_server/web/headers.py"
+   ],
+   "agent": "python-lead"
+  },
+  {
+   "id": "T6",
+   "title": "Delete stale tools route",
+   "size": "S",
+   "depends_on": [
+    "T3",
+    "T4",
+    "T5"
+   ],
+   "issue": "#98",
+   "done_when": "cd server && pytest tests/test_page_tools_delete.py -q passes (SQL refuses live or recently seen tools, re-auth required, tool_deleted audit row with id)",
+   "files": [
+    "server/src/ota_server/web/page_tools.py",
+    "server/src/ota_server/web/queries.py",
+    "server/src/ota_server/web/templates/tools.html",
+    "server/tests/test_page_tools_delete.py",
+    "server/src/ota_server/web/routes.py"
+   ],
+   "agent": "python-lead"
+  },
+  {
+   "id": "T7",
+   "title": "Trusted proxies and global login limit setting",
+   "size": "M",
+   "depends_on": [],
+   "issue": "#99",
+   "done_when": "cd server && pytest tests/test_web_client.py tests/test_config.py -q passes (forged X-Forwarded-For from untrusted peer ignored, right-most untrusted entry, allowlist on forwarded address, bad IP stops startup, OTA_WEB_LOGIN_GLOBAL_LIMIT 0 turns lock off)",
+   "files": [
+    "server/src/ota_server/config.py",
+    "server/src/ota_server/web/client.py",
+    "server/src/ota_server/web/guard.py",
+    "server/src/ota_server/web/auth_deps.py",
+    "server/src/ota_server/web/auth_throttle.py",
+    "server/tests/test_web_client.py",
+    "server/tests/test_config.py",
+    "server/src/ota_server/web/auth_state.py"
+   ],
+   "agent": "python-lead"
+  },
+  {
+   "id": "T8",
+   "title": "Break-glass unlock CLI and login check",
+   "size": "M",
+   "depends_on": [
+    "T2",
+    "T7",
+    "T3"
+   ],
+   "issue": "#100",
+   "done_when": "cd server && pytest tests/test_unlock.py -q passes (file mode 0600 in 0700 dir, login removes file and clears global and per-IP state, admin_unlocked audit call, no route exposes unlock)",
+   "files": [
+    "server/src/ota_server/web/unlock.py",
+    "server/src/ota_server/web/admin_unlock_cli.py",
+    "server/src/ota_server/web/auth_deps.py",
+    "server/pyproject.toml",
+    "server/tests/test_unlock.py",
+    "server/src/ota_server/web/page_auth.py"
+   ],
+   "agent": "python-lead"
+  },
+  {
+   "id": "T9",
+   "title": "Turn deadline setting and per-language TTS voice env",
+   "size": "S",
+   "depends_on": [
+    "T7"
+   ],
+   "issue": "none",
+   "done_when": "cd server && pytest tests/test_pipeline_voice.py tests/test_config.py -q passes (OTA_TURN_DEADLINE_S default 8; empty voice setting uses OTA_TTS_VOICE_EN/PL/UK; set voice wins)",
+   "files": [
+    "server/src/ota_server/pipeline.py",
+    "server/src/ota_server/ratelimit.py",
+    "server/src/ota_server/config.py",
+    "server/tests/test_pipeline_voice.py",
+    "server/src/ota_server/main.py",
+    "server/src/ota_server/providers.py"
+   ],
+   "agent": "python-lead"
+  },
+  {
+   "id": "T10",
+   "title": "Compose stack with Postgres, setup, migrate, local models and compose lint test",
+   "size": "L",
+   "depends_on": [
+    "T1",
+    "T9",
+    "T11"
+   ],
+   "issue": "none",
+   "done_when": "docker compose config -q exits 0 and cd server && pytest tests/test_compose.py -q passes (read_only, cap_drop ALL, no-new-privileges, limits and pids_limit on every service, no owner or admin URL in server env, budget table matches)",
+   "files": [
+    "compose.yaml",
+    ".env.example",
+    ".env.migrate.example",
+    ".env.setup.example",
+    ".gitignore",
+    "server/tests/test_compose.py"
+   ],
+   "agent": "python-lead"
+  },
+  {
+   "id": "T11",
+   "title": "Firmware Dockerfile and make_manifest.py with test",
+   "size": "M",
+   "depends_on": [],
+   "issue": "none",
+   "done_when": "pytest firmware/tools/test_make_manifest.py -q passes (manifest has name, version, new_install_prompt_erase, ESP32-C3, one part at offset 0 read from flasher_args.json)",
+   "files": [
+    "firmware/Dockerfile",
+    "firmware/tools/make_manifest.py",
+    "firmware/tools/test_make_manifest.py"
+   ],
+   "agent": "python-lead"
+  },
+  {
+   "id": "T12",
+   "title": "Flasher page, vendored esp-web-tools, per-page CSP and firmware file route",
+   "size": "M",
+   "depends_on": [
+    "T11",
+    "T3"
+   ],
+   "issue": "none",
+   "done_when": "cd server && pytest tests/test_page_flasher.py tests/test_headers.py -q passes (login required, flasher CSP exactly script-src and connect-src self added, other pages keep strict CSP, /firmware serves only manifest.json and merged.bin, vendored script has no inline style need)",
+   "files": [
+    "server/src/ota_server/web/page_flasher.py",
+    "server/src/ota_server/web/templates/flasher.html",
+    "server/src/ota_server/web/static/flasher.js",
+    "server/src/ota_server/web/static/vendor/",
+    "server/src/ota_server/web/headers.py",
+    "THIRD_PARTY.md",
+    "server/tests/test_page_flasher.py",
+    "server/tests/test_headers.py",
+    "server/src/ota_server/web/routes.py"
+   ],
+   "agent": "python-lead"
+  },
+  {
+   "id": "T13",
+   "title": "Docs: user guide, README, delivery plan, guides, security, THIRD_PARTY",
+   "size": "M",
+   "depends_on": [
+    "T4",
+    "T5",
+    "T6",
+    "T7",
+    "T8",
+    "T10",
+    "T12",
+    "T1",
+    "T9",
+    "T11"
+   ],
+   "issue": "#99",
+   "done_when": "cd server && pytest tests/test_guides.py -q passes (user-guide.md exists and is linked first in README, guide tests cover updated guides, proxy recipe tested)",
+   "files": [
+    "docs/guides/user-guide.md",
+    "README.md",
+    "docs/delivery-plan.md",
+    "docs/guides/web-ui.md",
+    "docs/guides/db-setup.md",
+    "docs/guides/backup.md",
+    "docs/guides/speech-server.md",
+    "docs/security.md",
+    "THIRD_PARTY.md",
+    "server/tests/test_guides.py"
+   ],
+   "agent": "python-lead"
+  },
+  {
+   "id": "T14",
+   "title": "Final gate, integration on Postgres 16, review fixes, PR text",
+   "size": "M",
+   "depends_on": [
+    "T13"
+   ],
+   "issue": "#98",
+   "done_when": "cd server && ruff check . && ruff format --check . && mypy . && bandit -r src && pytest -q pass, integration tests pass with docker compose --profile test run --rm integration, and gh pr view --json body shows Closes #98, Closes #99, Closes #100 and a manual test plan",
+   "files": [
+    "docs/design/first-manual-test/delivery.md"
+   ],
+   "agent": "python-lead"
+  }
+ ]
+}
