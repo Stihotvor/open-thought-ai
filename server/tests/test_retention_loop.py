@@ -199,6 +199,7 @@ def test_loop_with_database_url_is_cancelled_on_exit(
     monkeypatch.setenv("OTA_DATABASE_URL", "postgresql+psycopg://u:p@h/d")
     tasks = spy_tasks(monkeypatch)
     monkeypatch.setattr(main_module, "load_voice_settings", lambda _s: DEFAULT_VOICE_SETTINGS)
+    monkeypatch.setattr(main_module, "load_token_hash", lambda _db, env_hash: env_hash)
     with TestClient(main_module.create_app()):
         # the retention loop and the registry sync loop
         assert len(tasks) == 2 and not any(t.done() for t in tasks)

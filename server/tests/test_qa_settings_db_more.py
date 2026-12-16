@@ -99,6 +99,8 @@ def use_db(monkeypatch: pytest.MonkeyPatch, row: Any) -> FakeDb:
     monkeypatch.setenv("OTA_DATABASE_URL", DB_URL)
     get_settings.cache_clear()
     monkeypatch.setattr(vs, "make_engine", db)
+    # These tests fake the settings read only. The token read has its own tests.
+    monkeypatch.setattr(main, "load_token_hash", lambda _db, env_hash: env_hash)
     return db
 
 
