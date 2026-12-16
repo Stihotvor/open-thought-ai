@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block content %}
+<p>The new device token is shown once. Copy it now: this page cannot be reloaded, and the
+server keeps only a hash of it.</p>
+<p><code>{{ token }}</code></p>
+<p>The old token is no longer valid, and the device was disconnected. To give the board the
+new token, put it in SoftAP provisioning mode and enter the token on the setup page again.</p>
+<p><a href="/device">Back to the device page</a></p>
+{% endblock %}

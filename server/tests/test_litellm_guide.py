@@ -21,7 +21,7 @@ def test_compose_has_no_litellm() -> None:
 
 def test_compose_passes_env_file_to_the_server() -> None:
     # Without it, OTA_PIPELINE and the model settings in .env never reach the container.
-    assert "    env_file: .env\n" in COMPOSE_PATH.read_text(encoding="utf-8")
+    assert "      - path: .env\n" in COMPOSE_PATH.read_text(encoding="utf-8")
 
 
 def test_guide_setup_steps(guide: str) -> None:

@@ -49,7 +49,7 @@ def build_auth_state(settings: Settings, clock: Callable[[], float] = time.monot
     return AuthState(
         checker=PasswordChecker(settings.admin_password_hash),
         sessions=SessionStore(clock),
-        throttle=LoginThrottle(clock),
+        throttle=LoginThrottle(clock, settings.web_login_global_limit),
         audit=AuditWriter(engine.connect, db),
         clock=clock,
         verify_slots=threading.BoundedSemaphore(MAX_VERIFIES),

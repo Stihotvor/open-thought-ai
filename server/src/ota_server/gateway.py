@@ -38,6 +38,13 @@ class SessionSlot:
             with contextlib.suppress(RuntimeError):  # old socket already closed
                 await old.close(code=Close.REPLACED)
 
+    async def close_current(self, code: int) -> None:
+        """Close the live socket (normal close) and forget it. Nothing to do when none."""
+        old, self.ws = self.ws, None
+        if old is not None:
+            with contextlib.suppress(RuntimeError):  # socket already closed
+                await old.close(code=code)
+
     def release(self, ws: WebSocket) -> None:
         if self.ws is ws:
             self.ws = None
@@ -64,7 +71,9 @@ async def read_hello(ws: WebSocket) -> dict[str, Any]:
 @router.websocket("/v1/device")
 async def device_endpoint(ws: WebSocket, settings: Settings = Depends(get_settings)) -> None:
     await ws.accept()
-    if not token_ok(ws.headers.get("authorization"), settings.device_token_sha256):
+    holder = getattr(ws.app.state, "token_holder", None)  # absent without the lifespan
+    expected = holder.value() if holder is not None else settings.device_token_sha256
+    if not token_ok(ws.headers.get("authorization"), expected):
         log.warning("auth failed from %s", ws.client.host if ws.client else "?")
         await ws.close(code=Close.BAD_TOKEN)
         return

@@ -13,7 +13,6 @@ GUIDE_TEXT = (
     "OTA_WEB_ALLOWED_CLIENTS",
     "bridge gateway address",
     "SSH tunnel",
-    "#36",
     "one worker",
     "indisvalid",
     "ix_conversation_last_activity_id",

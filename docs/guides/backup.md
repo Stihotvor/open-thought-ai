@@ -3,6 +3,13 @@
 The application has no built-in backup. Use the standard Postgres and Qdrant tools. This guide gives the commands.
 
 ## What to back up
+The compose stack keeps its data in two named volumes:
+- `pgdata` holds the Postgres data. Back up the database with `pg_dump` below. A copy of the volume files while Postgres runs is not safe.
+- `firmware-out` holds the built firmware and the flasher files. Do not back it up. Run `docker compose run --rm firmware` to rebuild it.
+
+The model caches (`speaches-cache`, `llm-cache`) hold downloaded models. They need no backup.
+
+Back up these items:
 - The Postgres schema `ota_<id>`. The `<id>` is your `OTA_DEVICE_ID`.
 - Each Qdrant collection with the prefix `ota_<id>_mem_`. The full name is `ota_<id>_mem_<model_tag>`.
 

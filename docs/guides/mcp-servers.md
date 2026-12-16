@@ -10,7 +10,7 @@ This guide covers remote servers (`http` or `sse`) only. The hub also supports l
 ## Before you start
 - A running open-thought-ai server (Docker Compose).
 - An n8n instance that the server host can reach.
-- Access to the `.env` file of the server.
+- Access to the `.env` file of the server. `scripts/setup.sh` writes it (see [user-guide.md](user-guide.md)).
 
 ## Setup steps
 

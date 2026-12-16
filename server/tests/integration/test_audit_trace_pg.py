@@ -97,7 +97,8 @@ def test_downgrade_removes_trace_rows_and_restores_0004(
                 "VALUES ('audit_purge', '{}')"
             )
         )
-    migrate(settings, downgrade=True, allow_downgrade=True)
+    migrate(settings, downgrade=True, allow_downgrade=True)  # 0006 -> 0005
+    migrate(settings, downgrade=True, allow_downgrade=True)  # 0005 -> 0004
     with admin_engine.connect() as conn:
         left = conn.execute(
             text(f"SELECT count(*) FROM \"{schema}\".admin_audit WHERE event = 'audit_purge'")

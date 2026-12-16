@@ -1,6 +1,6 @@
 # Database setup
 
-Run this guide once for each device, before the first `migrate`.
+The compose stack runs this setup for you. The one-shot service `db-setup` runs `ota-db-setup` before `migrate`. Read this guide to know what it does, or to run it by hand.
 
 ## Roles and URLs
 Each instance has two roles. The owner role is `ota_<id>_owner`. The app role is `ota_<id>_app`. The `<id>` is your `OTA_DEVICE_ID`.
@@ -10,17 +10,22 @@ You need three database URLs.
 - Owner URL. `migrate` uses it. Put it in `.env.migrate` as `OTA_DATABASE_URL`.
 - App URL. The server uses it. Put it in `.env` as `OTA_DATABASE_URL`.
 
-The server must never see the owner URL or the admin URL. Compose gives `.env` to the server and `.env.migrate` only to `migrate`. Copy `.env.migrate.example` to `.env.migrate`. Git ignores `.env.migrate`.
+The server must never see the owner URL or the admin URL. The setup script `scripts/setup.sh` writes three env files. All have mode 600 and Git ignores them.
+- `.env` goes to the server. It holds the app URL.
+- `.env.migrate` goes only to `migrate`. It holds the owner URL.
+- `.env.setup` goes only to `postgres` and `db-setup`. It holds the Postgres password, the admin URL and the two role passwords.
+
+The files `.env.example`, `.env.migrate.example` and `.env.setup.example` show the layout with placeholders.
 
 `migrate` runs as the owner role. The owner role needs no `CREATE` on the database. The server runs as the app role. The app role can read and write rows. It cannot change the schema.
 
-## Run the setup
-`ota-db-setup` reads the process environment only. It never reads `.env`. Export the admin URL and the two passwords in the shell.
+## Run the setup by hand
+With compose, run `docker compose up` and the service `db-setup` does this. Use the steps below only for a Postgres that compose does not start. `ota-db-setup` reads the process environment only. It never reads `.env`. Export the admin URL and the two passwords in the shell.
 
 1. Set `OTA_ADMIN_DATABASE_URL`, `OTA_DEVICE_ID`, `OTA_OWNER_DB_PASSWORD` and `OTA_APP_DB_PASSWORD` in your shell.
 2. Run `ota-db-setup`.
 3. Set the app URL in `.env` and the owner URL in `.env.migrate`.
-4. Start the stack with `docker compose up`.
+4. Start the stack with `docker compose up`. The service `db-setup` then finds nothing to change.
 
 The admin role needs `CREATEROLE`. On PostgreSQL 16, the script grants the admin `SET` on the owner role. A superuser needs no grant. A role that is not a superuser also needs `CREATE` on the database, because the script creates the schema. The owner and app roles never need `CREATE` on the database.
 

@@ -226,9 +226,9 @@ def test_qa_053_repeated_requests_leave_no_connection(monkeypatch: pytest.Monkey
     assert counts == {"open": 10, "closed": 10}
 
 
-def test_qa_055_post_to_settings_is_refused() -> None:
+def test_qa_055_post_to_settings_without_csrf_is_refused() -> None:
     client = app_and_client()[1]
-    assert client.post("/settings", data={"language": "xx"}).status_code in (404, 405)
+    assert client.post("/settings", data={"language": "xx"}).status_code == 403
 
 
 @pytest.mark.parametrize("text", ["[]", ""])

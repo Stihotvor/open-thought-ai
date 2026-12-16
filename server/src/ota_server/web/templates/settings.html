@@ -3,6 +3,9 @@
 {% if not configured %}
 <p>Database not configured</p>
 {% endif %}
+{% if restart_needed %}
+<p><strong>Restart needed</strong>: saved settings apply after the server restarts.</p>
+{% endif %}
 <table>
 <tr><th>name</th><th>value</th><th>source</th><th>status</th></tr>
 {% for item in view.items %}
@@ -10,4 +13,31 @@
 {% endfor %}
 </table>
 <p>Changes apply after a server restart.</p>
+{% if configured %}
+{% if errors %}
+<ul>
+{% for message in errors %}
+<li>{{ message }}</li>
+{% endfor %}
+</ul>
+{% endif %}
+<form method="post" action="/settings">
+<input type="hidden" name="csrf" value="{{ csrf_token }}">
+<p><label>language
+<select name="language">
+{% for code in ["en", "pl", "uk"] %}
+<option value="{{ code }}"{% if values.language == code %} selected{% endif %}>{{ code }}</option>
+{% endfor %}
+</select></label></p>
+<p><label>voice <input type="text" name="voice" maxlength="100" value="{{ values.voice }}"></label></p>
+<p><label>system_prompt ({{ prompt_length }} characters now; leave empty to keep it)
+<textarea name="system_prompt" rows="6" cols="60" maxlength="2000"></textarea></label></p>
+<p><label><input type="checkbox" name="clear_system_prompt"> clear the system prompt</label></p>
+<p><label>volume (0-100) <input type="number" name="volume" min="0" max="100" value="{{ values.volume }}"></label></p>
+<p><label>retention_days (1-3650) <input type="number" name="retention_days" min="1" max="3650" value="{{ values.retention_days }}"></label></p>
+<p><label>memory_retention_days (1-3650) <input type="number" name="memory_retention_days" min="1" max="3650" value="{{ values.memory_retention_days }}"></label></p>
+<p><label>speech_cap_s (5-600) <input type="number" name="speech_cap_s" min="5" max="600" value="{{ values.speech_cap_s }}"></label></p>
+<p><button type="submit">Save</button></p>
+</form>
+{% endif %}
 {% endblock %}

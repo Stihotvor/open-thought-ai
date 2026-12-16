@@ -13,12 +13,13 @@ from .db.settings import DbSettings
 from .db.voice_settings import VoiceSettings, load_voice_settings
 from .endpoints import voice_roles
 from .gateway import router
+from .hub.token_holder import TokenHolder, load_token_hash
 from .mcp.config import load_servers
 from .mcp.policy import SafeConnectionPolicy
 from .mcp.registry import McpRegistry
 from .mcp.source import McpSource
 from .mcp.toolfilter import HashToolFilter
-from .pipeline import VoicePipeline
+from .pipeline import VoicePipeline, resolve_voice
 from .providers import ModelClient, make_http_client
 from .registry_sync_loop import build_records, registry_sync_loop
 from .reply import ReplySource
@@ -37,7 +38,13 @@ async def start_reply_source(
         return echo
     roles = voice_roles(model_env())
     http = await stack.enter_async_context(make_http_client())
-    return VoicePipeline(ModelClient(roles, http), voice.language, voice.voice, voice.system_prompt)
+    return VoicePipeline(
+        ModelClient(roles, http),
+        voice.language,
+        resolve_voice(settings, voice),
+        voice.system_prompt,
+        deadline_s=settings.turn_deadline_s,
+    )
 
 
 async def start_mcp_sources(settings: Settings, stack: AsyncExitStack) -> list[McpSource]:
@@ -101,6 +108,9 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         voice.updated_at,
         voice.language,
         voice.volume,
+    )
+    application.state.token_holder = TokenHolder(
+        await asyncio.to_thread(load_token_hash, db_settings, settings.device_token_sha256)
     )
     async with AsyncExitStack() as stack:
         await stack.enter_async_context(retention_task(db_settings))

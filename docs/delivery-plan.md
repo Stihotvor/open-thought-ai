@@ -13,6 +13,7 @@ Hours are human hours with AI help (estimates).
 | M4 | MCP hub | Device tool + one n8n MCP tool work, risky tool asks to confirm | 10–18 |
 | M5 | Web UI + Postgres | Settings, MCP servers, tools, history, retention in UI | 6–12 |
 | M6 | Hardening | Abort ≤ 300 ms, 24 h soak, CI green, heap ≥ 40 KB, live latency p50 ≤ 5 s | 8–15 |
+| M6.5 | First manual test | Compose stack, forms, flasher and local models built. The owner runs the manual tests | 4–8 |
 | M7 | Later | Qdrant memory, server wake word, public `wss://` | 6–12 |
 
 Total M0–M6: 54–101 h.
@@ -89,3 +90,22 @@ Status (2026-11-16): device link, push-to-talk and echo work on the board, with 
 - Unit tests (pytest), firmware build in CI (GitHub Actions).
 - 24 h soak script and report.
 - Owner tests moved from M3 (2026-11-18): the live latency run ([guide](guides/latency-run.md), p50 ≤ 5 s for EN, PL and UK) and the board test of the device error sounds (#25).
+
+### M6.5 First manual test
+Status (2026-12-16): the code and the docs are built and tested without a live run. Start with the [user guide](guides/user-guide.md).
+Built: one compose stack (`postgres`, `db-setup`, `migrate`, `firmware`, `server`, and `speaches` and `llm` in the profile `local`), the secret split in three env files, the setup script, the settings, token and tool forms, the trusted proxy setting, the break-glass unlock, local models and the web flasher.
+
+Not verified live. The owner confirms these in the first manual test:
+- The local chat model loads in llama.cpp and calls tools with thinking off.
+- The web flasher opens and flashes in Chrome or Edge.
+- The firmware builds in Docker.
+- The resource use matches the budget: 5.3 CPU and 5632 MB with the profile `local`. Without it: 0.8 CPU and 512 MB. The old budget was 1.2 CPU and 1800 MB.
+
+Manual tests of the owner:
+- Board test of the confirm flow ([guide](guides/confirm-test.md)).
+- Board test of the device error sounds.
+- Live latency run ([guide](guides/latency-run.md)).
+- Fallback run ([guide](guides/litellm-fallback.md)).
+- 24 hour soak.
+- Reconnect test.
+- Server restart test.

@@ -26,4 +26,4 @@
 ## Follow-ups
 | Issue | Board | Reason |
 |---|---|---|
-| [113](https://github.com/Stihotvor/open-thought-ai/issues/113) | todo | B101 in migration 0005, B105 in `web/page_auth.py`, 548-line test module. Decision needed: add bandit and pylint to `gate.sh` and CI? |
+| [113](https://github.com/Stihotvor/open-thought-ai/issues/113) | done | B101 in migration 0005, B105 in `web/page_auth.py`, 548-line test module. The owner chose to add bandit and pylint to `gate.sh` and CI. Merged in PR 115 (c5f85a2). |

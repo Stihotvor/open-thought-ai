@@ -17,6 +17,11 @@ HEADERS = {
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "no-store",
 }
+FLASHER_CSP = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+    "img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+)
+FLASHER_PATH = "/flasher"
 WEB_PREFIXES = (
     "/mcp",
     "/tools",
@@ -26,11 +31,18 @@ WEB_PREFIXES = (
     "/login",
     "/logout",
     "/reauth",
+    "/flasher",
+    "/firmware",
+    "/device",
 )
 
 
 def is_web_path(path: str) -> bool:
     return path == "/" or path.startswith(WEB_PREFIXES)
+
+
+def is_flasher(scope: Scope) -> bool:
+    return bool(scope["path"] == FLASHER_PATH)
 
 
 class SecurityHeadersMiddleware:
@@ -44,7 +56,9 @@ class SecurityHeadersMiddleware:
             await self.app(scope, receive, send)
             return
         started = False
-        fixed = HEADERS
+        fixed = (
+            {**HEADERS, "Content-Security-Policy": FLASHER_CSP} if is_flasher(scope) else HEADERS
+        )
 
         async def send_with_headers(message: Message) -> None:
             nonlocal started

@@ -1,24 +1,152 @@
-# One server container serves one device. Copy .env.example to .env first.
-# Compose reads .env for the ${...} values below. Shell variables override it.
+# One server container serves one device. Run scripts/setup.sh once: it writes .env, .env.migrate
+# and .env.setup (see the .example files). Compose reads .env for the ${...} values below.
 #
-# Resource budget: the whole stack gets about 30% of the t630 (4 cores, 6 GB RAM),
-# so the host keeps room for Postgres, Redis, n8n, Qdrant and OpenWebUI.
-# Stack total: 1.2 CPU, 1800 MB. LiteLLM is external and optional (ADR 0002).
+# Resource budget (limits, set by .env; tests/test_compose.py checks this table).
+# Paper figures, not measured. The local models use most of a 4 core, 6 GB host (the t630).
+# Check with `docker stats` and see decision D7 of first-manual-test.
+#
+# | service  | cpus | mem MB |
+# |----------|------|--------|
+# | server   | 0.5  | 256    |
+# | postgres | 0.3  | 256    |
+# | speaches | 1.5  | 1536   |
+# | llm      | 3.0  | 3584   |
+# | total    | 5.3  | 5632   |
+#
+# One-shot services (db-setup, migrate, firmware) run before the others and exit: they are not
+# in the total. Without the profile `local` (cloud switch) the total is 0.8 CPU, 512 MB.
+# LiteLLM is external and optional (ADR 0002).
+#
+# Model images and ids (checked 2026-12-16 with `docker manifest inspect`, no pull, no live run):
+# - speaches 0.8.3-cpu (same digest as latest-cpu on that day). Models: the three Piper voice
+#   repos exist on Hugging Face (verified 2026-12-16): speaches-ai/piper-en_US-amy-medium,
+#   speaches-ai/piper-pl_PL-darkman-medium, speaches-ai/piper-uk_UA-ukrainian_tts-medium.
+#   Systran/faster-whisper-small is the STT model. UNVERIFIED: the preload env name
+#   PRELOAD_MODELS and the cache path. If speaches ignores it, preload with the speaches CLI.
+# - llm: llama.cpp server-b11146 (published 2026-09-23). It is 993 commits after the Nanbeige4.2
+#   merge commit b77d646 (2026-07-27) (verified 2026-12-16 via the GitHub API). The default model
+#   is Qwen/Qwen3-1.7B-GGUF:Q8_0 (about 1.8 GB). UNVERIFIED: that it loads and calls tools.
+#   See decision.md D7 "T10 findings".
+# - OPEN for the owner at the first `docker compose up`: speaches and llm may refuse to start with
+#   read_only. Then report it; the exception is recorded in decision.md, not hidden.
+name: open-thought-ai
+
+networks:
+  ota:
+    ipam:
+      config:
+        - subnet: 172.29.77.0/24
+          gateway: 172.29.77.1
+
+volumes:
+  pgdata:
+  firmware-out:
+  speaches-cache:
+  llm-cache:
+
 services:
+  postgres:
+    image: postgres:16-alpine
+    # POSTGRES_PASSWORD and the other values come from .env.setup. No ports: only the stack reaches it.
+    env_file:
+      - path: .env.setup
+        required: false
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks: [ota]
+    restart: unless-stopped
+    read_only: true
+    # The image entrypoint chowns the data dir and drops to the postgres user.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    cpus: ${OTA_POSTGRES_CPUS:-0.3}
+    mem_limit: ${OTA_POSTGRES_MEM:-256m}
+    pids_limit: 128
+
+  # One-shot: creates the roles and the schema (admin URL), then exits. Reads .env.setup only.
+  db-setup:
+    build: ./server
+    command: ["ota-db-setup"]
+    env_file:
+      - path: .env.setup
+        required: false
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [ota]
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: ${OTA_SETUP_CPUS:-0.2}
+    mem_limit: ${OTA_SETUP_MEM:-128m}
+    pids_limit: 64
+
+  # One-shot: applies the database migrations, then exits.
+  # Runs as the owner role (DDL). Its only env file is .env.migrate, where OTA_DATABASE_URL
+  # is the OWNER url. It must point straight at Postgres, never at a pooler.
+  migrate:
+    build: ./server
+    command: ["ota-migrate"]
+    env_file:
+      - path: .env.migrate
+        required: false
+    environment:
+      OTA_DEVICE_ID: ${OTA_DEVICE_ID:-kitchen}
+    depends_on:
+      db-setup:
+        condition: service_completed_successfully
+    networks: [ota]
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 0.2
+    mem_limit: 128m
+    pids_limit: 64
+
+  # One-shot: builds the firmware and the web flasher files into the volume firmware-out.
+  # The first build is slow and needs network.
+  firmware:
+    build: ./firmware
+    volumes:
+      - firmware-out:/firmware
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 0.5
+    mem_limit: 128m
+    pids_limit: 64
+
   server:
     build: ./server
     # All settings in .env (OTA_PIPELINE, model roles, MCP secrets) reach the server.
-    # OTA_DATABASE_URL there is the APP url (DML only). The owner url is never in .env.
-    # The entries below add defaults and required checks on top.
-    env_file: .env
-    environment:
-      OTA_DEVICE_ID: ${OTA_DEVICE_ID:?set OTA_DEVICE_ID in .env}
-      OTA_DEVICE_TOKEN_SHA256: ${OTA_DEVICE_TOKEN_SHA256:?set OTA_DEVICE_TOKEN_SHA256 in .env}
+    # OTA_DATABASE_URL there is the APP url (DML only). The owner and admin URLs are never in .env.
+    env_file:
+      - path: .env
+        required: false
     ports:
       - "${OTA_PORT:-8000}:8000"
+    volumes:
+      - firmware-out:/firmware:ro
+    tmpfs:
+      - /run/ota:uid=10001,mode=0700
     depends_on:
       migrate:
         condition: service_completed_successfully
+      firmware:
+        condition: service_completed_successfully
+    networks: [ota]
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -27,22 +155,69 @@ services:
     mem_limit: ${OTA_SERVER_MEM:-256m}
     pids_limit: 128
 
-  # One-shot: applies the database migrations, then exits. Postgres is a host service.
-  # Runs as the owner role (DDL). Its only env file is .env.migrate, where OTA_DATABASE_URL
-  # is the OWNER url. It must point straight at Postgres, never at a pooler. Run ota-db-setup once first (docs/guides/db-setup.md).
-  migrate:
-    build: ./server
-    command: ["ota-migrate"]
-    env_file: .env.migrate
+  # Local speech (profile local): STT and TTS behind an OpenAI-style API on a fixed IP.
+  speaches:
+    image: ghcr.io/speaches-ai/speaches:0.8.3-cpu
+    profiles: [local]
     environment:
-      OTA_DEVICE_ID: ${OTA_DEVICE_ID:?set OTA_DEVICE_ID in .env}
-    restart: "no"
+      # UNVERIFIED env name, see the header. The voices exist. Piper voices EN, PL, UK and the STT model.
+      PRELOAD_MODELS: '["Systran/faster-whisper-small", "speaches-ai/piper-en_US-amy-medium", "speaches-ai/piper-pl_PL-darkman-medium", "speaches-ai/piper-uk_UA-ukrainian_tts-medium"]'
+    volumes:
+      # UNVERIFIED cache path (the image user's Hugging Face cache).
+      - speaches-cache:/home/ubuntu/.cache/huggingface/hub
+    tmpfs:
+      - /tmp
+    networks:
+      ota:
+        ipv4_address: 172.29.77.10
+    restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    cpus: 0.2
-    mem_limit: 128m
-    pids_limit: 64
+    cpus: ${OTA_SPEACHES_CPUS:-1.5}
+    mem_limit: ${OTA_SPEACHES_MEM:-1536m}
+    pids_limit: 256
+
+  # Local chat (profile local): llama.cpp server. The context is capped: the model config
+  # allows a far larger one that would exhaust the memory limit. Fallback model: set
+  # OTA_LOCAL_CHAT_HF in .env (decision D7); no code change.
+  llm:
+    image: ghcr.io/ggml-org/llama.cpp:server-b13326
+    profiles: [local]
+    command:
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8080"
+      - "-hf"
+      - "${OTA_LOCAL_CHAT_HF:-Qwen/Qwen3-1.7B-GGUF:Q8_0}"
+      - "--alias"
+      - "${OTA_CHAT_MODEL:-qwen3-1.7b}"
+      - "-c"
+      - "8192"
+      - "--parallel"
+      - "1"
+      - "-t"
+      - "3"
+      - "--jinja"
+      - "--chat-template-kwargs"
+      - '{"enable_thinking": false}'
+    environment:
+      LLAMA_CACHE: /cache
+    volumes:
+      - llm-cache:/cache
+    tmpfs:
+      - /tmp
+    networks:
+      ota:
+        ipv4_address: 172.29.77.11
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: ${OTA_LLM_CPUS:-3.0}
+    mem_limit: ${OTA_LLM_MEM:-3584m}
+    pids_limit: 128
 
   # Throwaway Postgres for the integration tests. Start with: --profile test.
   # The password is a test-only literal; the port is bound to localhost.

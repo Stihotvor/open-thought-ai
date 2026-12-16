@@ -1,5 +1,6 @@
 """Login, logout and re-auth routes (decision rules 7, 8, 10, 11)."""
 
+import logging
 import secrets
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -27,9 +28,12 @@ from .auth_sessions import Session
 from .auth_state import MAX_VERIFIES, MAX_WAITERS, AuthState
 from .auth_throttle import GLOBAL_LOCK, IP_LOCK
 from .page_data import render
+from .unlock import consume_unlock
 
 public_router = APIRouter()
 session_router = APIRouter()
+
+log = logging.getLogger(__name__)
 
 LOGIN_CSRF_COOKIE = "ota_login_csrf"
 MAX_PASSWORD = 1024
@@ -43,6 +47,16 @@ def _verify(state: AuthState, password: str) -> bool:
         return state.checker.verify(password)
 
 
+async def _break_glass(state: AuthState, ip: str) -> None:
+    """Only while a lock holds: a valid unlock file clears all throttle state (decision D6)."""
+    if state.throttle.is_locked(ip) and consume_unlock():
+        state.throttle.clear()
+        try:
+            await record(state, "admin_unlocked", ip)
+        except Exception as exc:  # a failed audit must not block the unlock
+            log.warning("audit event=admin_unlocked not written (%s)", type(exc).__name__)
+
+
 async def attempt(state: AuthState, ip: str, password: str) -> tuple[str, int]:
     """Rule 8: reserve an attempt, verify (threadpool, bounded), re-check the lock, decide.
 
@@ -50,6 +64,7 @@ async def attempt(state: AuthState, ip: str, password: str) -> tuple[str, int]:
     (by concurrent failures) refuses even a matching password."""
     if state.verify_waiting >= MAX_VERIFIES + MAX_WAITERS:
         return "locked", 1
+    await _break_glass(state, ip)
     wait = state.throttle.begin(ip)
     if wait > 0:
         return "locked", wait
@@ -97,15 +112,15 @@ def _login_page(
     """The form with a fresh double-submit token, in the page and in a cookie."""
     token = secrets.token_urlsafe(32)
     response = render(request, "login.html", "Log in", status, login_token=token, message=message)
-    put_cookie(response, state, LOGIN_CSRF_COOKIE, token, LOGIN_URL)
+    put_cookie(response, state, LOGIN_CSRF_COOKIE, token, LOGIN_URL, request)
     return _with_retry(response, wait)
 
 
-def _signed_in(state: AuthState, session: Session, target: str) -> Response:
+def _signed_in(request: Request, state: AuthState, session: Session, target: str) -> Response:
     """303 with the new session cookie. The login token cookie is dropped."""
     response = RedirectResponse(target, status_code=303)
-    put_cookie(response, state, SESSION_COOKIE, session.id, "/")
-    drop_cookie(response, state, LOGIN_CSRF_COOKIE, LOGIN_URL)
+    put_cookie(response, state, SESSION_COOKIE, session.id, "/", request)
+    drop_cookie(response, state, LOGIN_CSRF_COOKIE, LOGIN_URL, request)
     return response
 
 
@@ -131,12 +146,12 @@ async def login_submit(request: Request) -> Response:
     old = request.cookies.get(SESSION_COOKIE)
     if old:
         state.sessions.delete(old)
-    return _signed_in(state, state.sessions.create(), "/")
+    return _signed_in(request, state, state.sessions.create(), "/")
 
 
-def _logged_out(state: AuthState) -> Response:
+def _logged_out(request: Request, state: AuthState) -> Response:
     response = RedirectResponse(LOGIN_URL, status_code=303)
-    drop_cookie(response, state, SESSION_COOKIE, "/")
+    drop_cookie(response, state, SESSION_COOKIE, "/", request)
     return response
 
 
@@ -145,7 +160,7 @@ async def logout(request: Request, session: Session = Depends(require_session)) 
     state = auth_state(request)
     state.sessions.delete(session.id)
     await record(state, "logout", client_ip(request))
-    return _logged_out(state)
+    return _logged_out(request, state)
 
 
 def _reauth_page(
@@ -180,7 +195,7 @@ async def reauth_submit(request: Request, session: Session = Depends(require_ses
         return _reauth_page(request, target, 401, message=BAD_PASSWORD)
     fresh = state.sessions.rotate(session.id)
     if fresh is None:
-        return _logged_out(state)
+        return _logged_out(request, state)
     state.sessions.mark_reauth(fresh.id)
     await record(state, "reauth_ok", ip)
-    return _signed_in(state, fresh, target)
+    return _signed_in(request, state, fresh, target)

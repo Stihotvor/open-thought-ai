@@ -49,6 +49,19 @@ def sse(text: str) -> str:
     return f"data: {chunk}\n\ndata: [DONE]\n\n"
 
 
+def tool_sse(calls: list[tuple[str, str]]) -> str:
+    """A chat stream that asks for tools: one tool_calls delta per (name, arguments)."""
+    lines = []
+    for index, (name, arguments) in enumerate(calls):
+        call = {
+            "index": index,
+            "id": f"call_{index}",
+            "function": {"name": name, "arguments": arguments},
+        }
+        lines.append("data: " + json.dumps({"choices": [{"delta": {"tool_calls": [call]}}]}))
+    return "\n\n".join([*lines, "data: [DONE]"]) + "\n\n"
+
+
 class Endpoint:
     """A fake OpenAI-compatible endpoint for STT, chat and TTS. `fail` maps a path to the
     HTTP status it answers with."""
@@ -77,6 +90,21 @@ class Endpoint:
             return httpx.Response(200, text=sse(self.reply))
         self.spoken.append(json.loads(req.content)["input"])
         return httpx.Response(200, content=self.tts if self.tts is not None else tts_wav())
+
+
+class ToolChatEndpoint(Endpoint):
+    """Chat answers the first call with `tool_calls`, then with the final text."""
+
+    def __init__(self, calls: list[tuple[str, str]], reply: str = "Gotowe.") -> None:
+        super().__init__(reply=reply)
+        self.tool_calls = calls
+
+    def __call__(self, req: httpx.Request) -> httpx.Response:
+        if req.url.path.endswith("/chat/completions") and not self.chats:
+            self.calls.append("completions")
+            self.chats.append(json.loads(req.content)["messages"])
+            return httpx.Response(200, text=tool_sse(self.tool_calls))
+        return super().__call__(req)
 
 
 def pipeline_for(endpoint: Endpoint, timer: TimerFactory = StageTimer) -> VoicePipeline:

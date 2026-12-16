@@ -125,7 +125,9 @@ def test_prompt_names_the_language_and_child_rules() -> None:
 
 def test_playback_time_does_not_count_against_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        pipeline_module, "new_turn_budget", lambda: TurnBudget(max_calls=CALL_CAPS, deadline_s=2.0)
+        pipeline_module,
+        "new_turn_budget",
+        lambda _d=8.0: TurnBudget(max_calls=CALL_CAPS, deadline_s=2.0),
     )
     endpoint = Endpoint(reply="Hi. " + "Two. " * 70 + "Three.")  # three TTS chunks
 

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<p>Flash the board over the USB cable. Update only by USB, not over the air.</p>
+<ul>
+<li>Use Chrome or Edge (Web Serial). Firefox and Safari do not work.</li>
+<li>The page must be opened on https:// or on http://localhost. On a LAN address use the TLS proxy recipe or the USB fallback in the user guide.</li>
+</ul>
+<p role="alert">Warning: the NVS is plain (not encrypted). Other firmware on a shared board can read the Wi-Fi password and the device token. Erase the flash before you flash other firmware on a shared board.</p>
+<p id="serial-missing" role="alert" hidden>Web Serial missing: open this page in Chrome or Edge, or use the USB fallback.</p>
+<div id="flasher">
+<label><input type="checkbox" id="erase-first"> Erase first</label>
+<p id="erase-hint" hidden>Choose "Erase device" in the install dialog. This removes the saved Wi-Fi settings and the token.</p>
+<esp-web-install-button manifest="/firmware/manifest.json"></esp-web-install-button>
+</div>
+<script type="module" src="/static/vendor/esp-web-tools/install-button.js"></script>
+<script type="module" src="/static/flasher.js"></script>
+{% endblock %}
