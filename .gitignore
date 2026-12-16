@@ -4,6 +4,7 @@ __pycache__/
 .venv/
 .env
 .env.migrate
+.env.setup
 *.pyc
 .ruff_cache/
 .pytest_cache/
