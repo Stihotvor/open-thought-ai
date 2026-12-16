@@ -14,7 +14,7 @@ from ota_server import setup_defaults as d
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "compose.yaml"
-ONE_SHOT = {"db-setup", "migrate", "firmware"}
+ONE_SHOT = {"db-setup", "migrate", "firmware", "speaches-models"}
 SUBNET = ipaddress.ip_network("172.29.77.0/24")
 
 
@@ -125,6 +125,25 @@ def test_local_services_have_static_ips_and_profile() -> None:
         assert svc["profiles"] == ["local"]
         assert svc["networks"]["ota"]["ipv4_address"] == ip
         assert ipaddress.ip_address(ip) in SUBNET
+
+
+def test_speaches_installs_models_through_the_api() -> None:
+    """speaches 0.8.3 ignores PRELOAD_MODELS, and its downloader writes next to the hub cache."""
+    s = _services()
+    assert "environment" not in s["speaches"]
+    assert "speaches-cache:/home/ubuntu/.cache/huggingface" in s["speaches"]["volumes"]
+    models = s["speaches-models"]
+    assert models["profiles"] == ["local"]
+    assert models["restart"] == "no"
+    assert "speaches" in models["depends_on"]
+    script = models["command"][0]
+    for model in (
+        d.STT_MODEL,
+        "speaches-ai/piper-en_US-amy-medium",
+        "speaches-ai/piper-pl_PL-darkman-medium",
+    ):
+        assert model in script
+    assert f"http://{d.SPEACHES_IP}:8000/v1/models/" in script
 
 
 def test_llm_context_is_capped() -> None:
