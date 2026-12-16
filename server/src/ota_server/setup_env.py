@@ -78,6 +78,7 @@ def render_setup(s: Secrets) -> str:
     return _lines(
         [
             ("POSTGRES_PASSWORD", s.postgres_password),
+            ("POSTGRES_DB", d.DB_NAME),
             ("OTA_DEVICE_ID", d.DEVICE_ID),
             ("OTA_ADMIN_DATABASE_URL", _url("postgres", s.postgres_password)),
             ("OTA_OWNER_DB_PASSWORD", s.owner_password),
@@ -87,11 +88,13 @@ def render_setup(s: Secrets) -> str:
 
 
 def write_private(path: Path, text: str, force: bool = False) -> None:
-    flags = os.O_WRONLY | os.O_CREAT | (os.O_TRUNC if force else os.O_EXCL)
-    fd = os.open(path, flags, 0o600)
+    """Create the file with mode 0600. With force, unlink first: no symlink, no old mode."""
+    if force:
+        path.unlink(missing_ok=True)
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    os.fchmod(fd, 0o600)
     with os.fdopen(fd, "w") as handle:
         handle.write(text)
-    path.chmod(0o600)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -103,6 +106,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not args.force and any((out / name).exists() for name in FILE_NAMES):
         print("A target file exists. Use --force to replace it.", file=sys.stderr)
         return 1
+    if args.force:
+        print(
+            "Database passwords changed. If the Postgres volume exists, "
+            "run docker compose down -v first.",
+            file=sys.stderr,
+        )
     s = new_secrets()
     texts = (render_env(s), render_migrate(s), render_setup(s))
     for name, text in zip(FILE_NAMES, texts, strict=True):

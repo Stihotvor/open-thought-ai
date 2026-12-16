@@ -15,5 +15,7 @@ RUN . "$IDF_PATH/export.sh" \
 FROM python:3.12-slim AS out
 RUN mkdir /out
 COPY --from=build /fw/build/merged.bin /fw/build/manifest.json /out/
+# A new named volume copies this ownership on first mount.
+RUN mkdir /firmware && chown 10001:10001 /firmware
 USER 10001
 CMD ["sh", "-c", "cp /out/merged.bin /out/manifest.json /firmware/"]

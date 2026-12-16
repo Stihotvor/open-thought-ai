@@ -87,3 +87,30 @@ def test_env_holds_hash_not_token(tmp_path: Path, capsys: pytest.CaptureFixture[
     assert _value(env, "OTA_DEVICE_TOKEN_SHA256") == digest
     assert _value(env, "OTA_ADMIN_PASSWORD_HASH").startswith("$argon2id$")
     assert all(token not in (tmp_path / n).read_text() for n in NAMES)
+
+
+def test_setup_file_sets_postgres_db_matching_admin_url(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _run(tmp_path, capsys)
+    setup = tmp_path / ".env.setup"
+    assert _value(setup, "POSTGRES_DB") == "ota"
+    assert _value(setup, "OTA_ADMIN_DATABASE_URL").endswith("/ota")
+    assert "POSTGRES_DB=ota" in (Path(__file__).parents[2] / ".env.setup.example").read_text()
+
+
+def test_force_replaces_symlink_and_old_mode(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    victim = tmp_path / "victim"
+    victim.write_text("keep")
+    (tmp_path / ".env").symlink_to(victim)
+    old = tmp_path / ".env.migrate"
+    old.write_text("old")
+    old.chmod(0o644)
+    assert main(["--out", str(tmp_path), "--force"]) == 0
+    assert "docker compose down -v" in capsys.readouterr().err
+    assert victim.read_text() == "keep"
+    assert not (tmp_path / ".env").is_symlink()
+    for name in NAMES:
+        assert stat.S_IMODE((tmp_path / name).stat().st_mode) == 0o600
