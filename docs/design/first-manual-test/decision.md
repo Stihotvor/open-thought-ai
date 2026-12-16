@@ -160,3 +160,8 @@ Follow-ups:
 - Run postgres as user 70:70 without `cap_add`.
 - Give postgres only `POSTGRES_PASSWORD` instead of the whole `.env.setup`.
 - The `cap_add` set is the minimum for the image entrypoint.
+
+## Model default change
+On 2026-12-16 the owner asked for Qwen3 1.7B as the default local chat model. The architect had chosen Nanbeige4.3-3B. The default is now `Qwen/Qwen3-1.7B-GGUF:Q8_0` with the alias `qwen3-1.7b`.
+Reason: the model is smaller (about 1.8 GB), so it needs less memory and runs faster on CPU. The repo exists and holds one file, `Qwen3-1.7B-Q8_0.gguf`.
+Nanbeige stays one setting away: set `OTA_LOCAL_CHAT_HF=Nanbeige/Nanbeige4.3-3B-GGUF:Q4_K_M` and `OTA_CHAT_MODEL=nanbeige4.3-3b` in `.env`. The limits and the budget table are unchanged.

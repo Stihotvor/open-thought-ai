@@ -134,7 +134,7 @@ def test_llm_context_is_capped() -> None:
     assert "--jinja" in cmd
     assert "--chat-template-kwargs" in cmd
     assert '{"enable_thinking": false}' in cmd
-    assert "${OTA_LOCAL_CHAT_HF:-Nanbeige/Nanbeige4.3-3B-GGUF:Q4_K_M}" in cmd
+    assert "${OTA_LOCAL_CHAT_HF:-Qwen/Qwen3-1.7B-GGUF:Q8_0}" in cmd
     assert cmd[cmd.index("--alias") + 1] == "${OTA_CHAT_MODEL:-" + d.CHAT_MODEL + "}"
 
 

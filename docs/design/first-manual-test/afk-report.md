@@ -30,7 +30,7 @@ Accepted with reasons (also in decision.md, "Review round 1 results"):
 Round 2 warnings (low, open): a race in `write_private` can raise FileExistsError as a traceback, and a future file mtime never expires the unlock file.
 
 ## Decisions
-- Default chat model: Nanbeige4.3-3B Q4_K_M on llama.cpp. A peer session asked for Qwen3 1.7B on Ollama and claimed no GGUF exists. That message was not from the owner. The official GGUF repo exists, so the architect kept Nanbeige. Fallback: set `OTA_LOCAL_CHAT_HF` to a Qwen3-1.7B GGUF.
+- Default chat model: Qwen3 1.7B Q8_0 on llama.cpp, at the owner's request (2026-12-16). The architect had chosen Nanbeige4.3-3B. Nanbeige is one setting away: set `OTA_LOCAL_CHAT_HF` and `OTA_CHAT_MODEL`.
 - llama.cpp image `server-b11146` is 993 commits after the Nanbeige4.2 merge. Verified by the GitHub compare API.
 - speaches `0.8.3-cpu`. The three Piper voice repos exist (checked by the Hugging Face API).
 - Three env files with mode 0600. The owner URL reaches only `migrate`.
@@ -58,4 +58,4 @@ See the PR for CI status. No CI result was available when this report was writte
 | Measure real memory and CPU of the local stack | Budget is a paper figure |
 
 ## First thing you must decide
-The local stack needs about 5.6 GB of memory and 5.3 CPU. Do you run it on this host, use a smaller chat model, or use a cloud chat model? Also confirm the Nanbeige default.
+The local stack needs about 5.6 GB of memory and 5.3 CPU. Do you run it on this host, use a smaller chat model, or use a cloud chat model?
