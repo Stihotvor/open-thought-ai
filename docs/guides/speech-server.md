@@ -22,7 +22,7 @@ Model ids:
 
 Verified on 2026-12-16 with the GitHub and Hugging Face APIs: the llama.cpp tag `server-b11146` exists and the Qwen3 GGUF repo holds one file, `Qwen3-1.7B-Q8_0.gguf`. Other Polish voices: `gosia-medium`, `mc_speech-medium`, `mls_6892-low`. Other Ukrainian voice: `lada-x_low`.
 
-Not verified live: that the Qwen3 1.7B model loads and calls tools on the pinned llama.cpp tag, the preload setting `PRELOAD_MODELS` and the cache path. The owner confirms the model load and tool calls in the first manual test. If the chat model does not load, set `OTA_LOCAL_CHAT_HF` in `.env` to another GGUF repo.
+Verified live on 2026-12-17: the Qwen3 1.7B model loads on the pinned llama.cpp tag and calls tools in English, Polish and Ukrainian. The `speaches-models` service installs the four speech models. Wait until it exits before the first voice turn. If the chat model does not load, set `OTA_LOCAL_CHAT_HF` in `.env` to another GGUF repo.
 
 Settings for the voice path:
 - `OTA_TURN_DEADLINE_S` is the time limit of one turn in seconds. The default is 8. Setup writes 30 for CPU models.

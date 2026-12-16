@@ -6,10 +6,10 @@ The steps use the local models: speech and chat run on your own host. No cloud a
 ## What is not verified
 
 Some parts have tests, but nobody has run them live. You confirm them in the first manual test.
-- Model load. We do not know that the Qwen3 1.7B model (`Qwen/Qwen3-1.7B-GGUF:Q8_0`, about 1.8 GB) loads and calls tools on the pinned llama.cpp tag `b11146`. Tool calls with thinking off are also not tested. The `llm` memory limit is higher than this model needs, so you may lower it.
-- Speaches. The preload setting and the cache path of the speech image are not tested. The three Piper voice ids exist on Hugging Face (verified). Polish and Ukrainian speech quality is not tested. The English Piper model may be used for Polish and Ukrainian text.
+- Model quality. The Qwen3 1.7B model (`Qwen/Qwen3-1.7B-GGUF:Q8_0`) loads and calls tools in English, Polish and Ukrainian (tested 2026-12-17). It uses about 1.6 GB of its 3.5 GB limit, so you may lower the limit. Answer quality in a real conversation is not judged.
+- Speaches. The model install, TTS and STT work for English, Polish and Ukrainian (tested 2026-12-17 on CPU). The listening quality of the Polish and Ukrainian voices is not judged. Speech to text with `faster-whisper-small` takes about 11 seconds for a 4 second clip with the default 1.5 CPU limit.
 - The web flasher in a real browser. The tests read the vendored script and the page headers. They do not run Chrome or Edge.
-- The firmware build. The Docker build of the firmware has not run end to end.
+- The firmware on a board. The Docker build runs end to end and the `firmware` service installs `merged.bin`. Nobody has flashed a board.
 - Speed. A 3B model on a CPU is slow. We do not expect the 5 s goal for local chat.
 
 If one of these fails, report it. Do not work around it in silence.
@@ -47,6 +47,7 @@ The services start in this order:
 3. `migrate` applies the migrations, then exits.
 4. `firmware` builds the firmware and the flasher files, then exits.
 5. `server` starts. The profile `local` also starts `speaches` and `llm`.
+6. `speaches-models` installs the speech models into `speaches`, then exits. The first start downloads about 1 GB. Wait for exit code 0 before the first voice turn.
 
 Check each step with `docker compose ps -a`. The one-shot services must show exit code 0.
 

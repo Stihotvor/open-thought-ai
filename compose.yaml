@@ -21,11 +21,12 @@
 # - speaches 0.8.3-cpu (same digest as latest-cpu on that day). Models: the three Piper voice
 #   repos exist on Hugging Face (verified 2026-12-16): speaches-ai/piper-en_US-amy-medium,
 #   speaches-ai/piper-pl_PL-darkman-medium, speaches-ai/piper-uk_UA-ukrainian_tts-medium.
-#   Systran/faster-whisper-small is the STT model. UNVERIFIED: the preload env name
-#   PRELOAD_MODELS and the cache path. If speaches ignores it, preload with the speaches CLI.
+#   Systran/faster-whisper-small is the STT model. speaches 0.8.3 has no preload setting, so
+#   the one-shot service speaches-models installs the four models through the API (verified
+#   2026-12-17: install, then TTS and STT for EN, PL and UK).
 # - llm: llama.cpp server-b11146 (published 2026-09-23). It is 993 commits after the Nanbeige4.2
 #   merge commit b77d646 (2026-07-27) (verified 2026-12-16 via the GitHub API). The default model
-#   is Qwen/Qwen3-1.7B-GGUF:Q8_0 (about 1.8 GB). UNVERIFIED: that it loads and calls tools.
+#   is Qwen/Qwen3-1.7B-GGUF:Q8_0 (about 1.8 GB). Verified 2026-12-17: it loads and calls tools in EN, PL and UK.
 #   See decision.md D7 "T10 findings".
 # - OPEN for the owner at the first `docker compose up`: speaches and llm may refuse to start with
 #   read_only. Then report it; the exception is recorded in decision.md, not hidden.
@@ -159,12 +160,9 @@ services:
   speaches:
     image: ghcr.io/speaches-ai/speaches:0.8.3-cpu
     profiles: [local]
-    environment:
-      # UNVERIFIED env name, see the header. The voices exist. Piper voices EN, PL, UK and the STT model.
-      PRELOAD_MODELS: '["Systran/faster-whisper-small", "speaches-ai/piper-en_US-amy-medium", "speaches-ai/piper-pl_PL-darkman-medium", "speaches-ai/piper-uk_UA-ukrainian_tts-medium"]'
     volumes:
-      # UNVERIFIED cache path (the image user's Hugging Face cache).
-      - speaches-cache:/home/ubuntu/.cache/huggingface/hub
+      # The whole Hugging Face directory: the downloader also writes its xet cache here.
+      - speaches-cache:/home/ubuntu/.cache/huggingface
     tmpfs:
       - /tmp
     networks:
@@ -177,6 +175,29 @@ services:
     cpus: ${OTA_SPEACHES_CPUS:-1.5}
     mem_limit: ${OTA_SPEACHES_MEM:-1536m}
     pids_limit: 256
+
+  # One-shot (profile local): asks speaches to download the STT model and the three Piper
+  # voices. speaches 0.8.3 has no preload setting. It exits when all four are installed.
+  speaches-models:
+    image: ghcr.io/speaches-ai/speaches:0.8.3-cpu
+    profiles: [local]
+    depends_on: [speaches]
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        for m in Systran/faster-whisper-small speaches-ai/piper-en_US-amy-medium speaches-ai/piper-pl_PL-darkman-medium speaches-ai/piper-uk_UA-ukrainian_tts-medium; do
+          until [ "$$(curl -s -o /dev/null -w '%{http_code}' -X POST http://172.29.77.10:8000/v1/models/$$m)" = 200 ]; do sleep 5; done
+          echo "installed $$m"
+        done
+    networks:
+      - ota
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 0.25
+    mem_limit: 64m
+    pids_limit: 32
 
   # Local chat (profile local): llama.cpp server. The context is capped: the model config
   # allows a far larger one that would exhaust the memory limit. Fallback model: set
