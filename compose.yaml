@@ -24,8 +24,8 @@
 #   Systran/faster-whisper-small is the STT model. UNVERIFIED: the preload env name
 #   PRELOAD_MODELS and the cache path. If speaches ignores it, preload with the speaches CLI.
 # - llm: llama.cpp server-b11146 (published 2026-09-23). It is 993 commits after the Nanbeige4.2
-#   merge commit b77d646 (2026-07-27), so it contains the support (verified 2026-12-16 via the
-#   GitHub API). UNVERIFIED: that the Nanbeige4.3 model loads and calls tools.
+#   merge commit b77d646 (2026-07-27) (verified 2026-12-16 via the GitHub API). The default model
+#   is Qwen/Qwen3-1.7B-GGUF:Q8_0 (about 1.8 GB). UNVERIFIED: that it loads and calls tools.
 #   See decision.md D7 "T10 findings".
 # - OPEN for the owner at the first `docker compose up`: speaches and llm may refuse to start with
 #   read_only. Then report it; the exception is recorded in decision.md, not hidden.
@@ -190,9 +190,9 @@ services:
       - "--port"
       - "8080"
       - "-hf"
-      - "${OTA_LOCAL_CHAT_HF:-Nanbeige/Nanbeige4.3-3B-GGUF:Q4_K_M}"
+      - "${OTA_LOCAL_CHAT_HF:-Qwen/Qwen3-1.7B-GGUF:Q8_0}"
       - "--alias"
-      - "${OTA_CHAT_MODEL:-nanbeige4.3-3b}"
+      - "${OTA_CHAT_MODEL:-qwen3-1.7b}"
       - "-c"
       - "8192"
       - "--parallel"

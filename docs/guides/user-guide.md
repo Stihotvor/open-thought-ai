@@ -6,7 +6,7 @@ The steps use the local models: speech and chat run on your own host. No cloud a
 ## What is not verified
 
 Some parts have tests, but nobody has run them live. You confirm them in the first manual test.
-- Model load. The tag contains the Nanbeige4.2 support, but we do not know that llama.cpp loads the chat model `Nanbeige/Nanbeige4.3-3B-GGUF`. The pinned llama.cpp tag `b11146` is 993 commits after the Nanbeige4.2 merge (checked on GitHub with the compare view). The 4.3 model has the same model type as 4.2, so it likely loads. Tool calls with thinking off are also not tested.
+- Model load. We do not know that the Qwen3 1.7B model (`Qwen/Qwen3-1.7B-GGUF:Q8_0`, about 1.8 GB) loads and calls tools on the pinned llama.cpp tag `b11146`. Tool calls with thinking off are also not tested. The `llm` memory limit is higher than this model needs, so you may lower it.
 - Speaches. The preload setting and the cache path of the speech image are not tested. The three Piper voice ids exist on Hugging Face (verified). Polish and Ukrainian speech quality is not tested. The English Piper model may be used for Polish and Ukrainian text.
 - The web flasher in a real browser. The tests read the vendored script and the page headers. They do not run Chrome or Edge.
 - The firmware build. The Docker build of the firmware has not run end to end.
@@ -175,7 +175,7 @@ Use cloud models instead of local ones. This frees about 4.5 CPU and 5 GB.
 5. Set `OTA_TURN_DEADLINE_S` back to 8 or remove it.
 6. Run `docker compose up -d`.
 
-To keep the local profile but use another chat model, set `OTA_LOCAL_CHAT_HF` in `.env` to another GGUF repo. No code change is needed. For example, use a small Qwen3 Q4_K_M model. This fallback is not tested.
+To keep the local profile but use another chat model, set `OTA_LOCAL_CHAT_HF` in `.env` to another GGUF repo. No code change is needed. The default is Qwen3 1.7B Q8_0. Nanbeige4.3-3B is the documented alternative: set `OTA_LOCAL_CHAT_HF=Nanbeige/Nanbeige4.3-3B-GGUF:Q4_K_M` and `OTA_CHAT_MODEL=nanbeige4.3-3b`. This alternative is not tested.
 
 ## Restart after a settings change
 

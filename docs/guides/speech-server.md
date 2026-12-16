@@ -13,16 +13,16 @@ Status of the manual path: tested with speaches 0.8.3 on 2026-11-26: Piper TTS a
 The compose file starts speaches and the chat model for you. Use this path first. The manual steps below are for a separate speech host.
 Both services are in the profile `local`. `scripts/setup.sh` sets `COMPOSE_PROFILES=local`.
 - `speaches` serves STT and TTS on the fixed address `172.29.77.10`. The image tag is `0.8.3-cpu`.
-- `llm` runs llama.cpp on `172.29.77.11`. The image tag is `server-b11146`. The model is `Nanbeige/Nanbeige4.3-3B-GGUF:Q4_K_M`, with the alias `nanbeige4.3-3b`.
+- `llm` runs llama.cpp on `172.29.77.11`. The image tag is `server-b11146`. The default model is `Qwen/Qwen3-1.7B-GGUF:Q8_0` (Qwen3 1.7B, Q8_0), with the alias `qwen3-1.7b`. The model file is about 1.8 GB. It needs less memory than the `llm` limit, so you may lower the limit. Nanbeige4.3-3B is the documented alternative: set `OTA_LOCAL_CHAT_HF=Nanbeige/Nanbeige4.3-3B-GGUF:Q4_K_M` and `OTA_CHAT_MODEL=nanbeige4.3-3b` in `.env`.
 - The server reaches both over plain `http`. `OTA_ALLOW_INSECURE_MODEL_ENDPOINT=1` allows this for a private IP.
 
 Model ids:
 - STT: `Systran/faster-whisper-small`.
 - TTS voices: `speaches-ai/piper-en_US-amy-medium`, `speaches-ai/piper-pl_PL-darkman-medium` and `speaches-ai/piper-uk_UA-ukrainian_tts-medium`. All three ids exist on Hugging Face.
 
-Verified on 2026-12-16 with the GitHub and Hugging Face APIs: the llama.cpp tag is 993 commits after the Nanbeige4.2 merge commit, so it contains the support. Other Polish voices: `gosia-medium`, `mc_speech-medium`, `mls_6892-low`. Other Ukrainian voice: `lada-x_low`.
+Verified on 2026-12-16 with the GitHub and Hugging Face APIs: the llama.cpp tag `server-b11146` exists and the Qwen3 GGUF repo holds one file, `Qwen3-1.7B-Q8_0.gguf`. Other Polish voices: `gosia-medium`, `mc_speech-medium`, `mls_6892-low`. Other Ukrainian voice: `lada-x_low`.
 
-Not verified live: that the Nanbeige4.3 model loads and calls tools, the preload setting `PRELOAD_MODELS` and the cache path. The llama.cpp tag is 993 commits after the Nanbeige4.2 merge. The owner confirms the model load and tool calls in the first manual test. If the chat model does not load, set `OTA_LOCAL_CHAT_HF` in `.env` to another GGUF repo.
+Not verified live: that the Qwen3 1.7B model loads and calls tools on the pinned llama.cpp tag, the preload setting `PRELOAD_MODELS` and the cache path. The owner confirms the model load and tool calls in the first manual test. If the chat model does not load, set `OTA_LOCAL_CHAT_HF` in `.env` to another GGUF repo.
 
 Settings for the voice path:
 - `OTA_TURN_DEADLINE_S` is the time limit of one turn in seconds. The default is 8. Setup writes 30 for CPU models.
