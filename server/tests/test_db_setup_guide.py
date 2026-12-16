@@ -68,14 +68,16 @@ def test_data_model_has_text(text: str) -> None:
 
 def test_migrate_reads_only_the_migrate_env_file() -> None:
     block = _service(_read(COMPOSE), "migrate")
-    assert "env_file: .env.migrate\n" in block
+    assert "path: .env.migrate\n" in block
+    assert block.count("path: ") == 1
     assert "OTA_DATABASE_URL:" not in block
-    assert "OTA_DEVICE_ID: ${OTA_DEVICE_ID:?" in block
+    assert "OTA_DEVICE_ID: ${OTA_DEVICE_ID:-" in block
 
 
 def test_server_has_no_database_url_mapping() -> None:
     block = _service(_read(COMPOSE), "server")
-    assert "env_file: .env\n" in block
+    assert "path: .env\n" in block
+    assert block.count("path: ") == 1
     assert "OTA_DATABASE_URL:" not in block
     assert "OWNER" not in block
 

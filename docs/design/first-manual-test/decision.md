@@ -110,3 +110,35 @@ See `brief.md`, "Alternatives Weighed" (seven decisions).
 17. Model decision (architect, replaces the peer's request): the default stays Nanbeige4.3-3B, `Nanbeige/Nanbeige4.3-3B-GGUF:Q4_K_M`, on llama.cpp server (not Ollama: no library entry, and reports of broken `think:false`). The peer claim "no GGUF" is false: the official GGUF repo exists (BF16, Q8_0, Q6_K, Q4_K_M 2.79 GB). The llama.cpp tag must be at or after the merge of Nanbeige4.2 support (PR 25994). Whether 4.3 loads is **not verified**: same `model_type` as 4.2, so likely. Fallback with no code change: set `OTA_LOCAL_CHAT_HF` to a Qwen3-1.7B Q4_K_M GGUF (about 2.0 CPU, 2048 MB, not verified). No optional profile. Nanbeige has two loops (`num_loops 2`), so it is likely slower per token than a plain 3B model (estimate).
 18. T9 adds a pytest tool-call round trip with a fake chat endpoint that returns `tool_calls` (the current fake does not). Reason: tool calling is the risk of small models.
 19. The owner confirms at the first `docker compose up` that llama.cpp loads Nanbeige4.3 and that tool calls work with thinking off. If not, use the Qwen fallback. This goes into the user guide and the AFK report.
+
+## T12 findings (vendored esp-web-tools 10.5.2, CSP read)
+Tarball integrity equals `npm view` (sha512-i5qsHv1b...). Files in `static/vendor/esp-web-tools/`, hashes in `THIRD_PARTY.md`. Read against `style-src 'self'`, `script-src 'self'`, `connect-src 'self'`, no `unsafe-inline`:
+- No `eval`, `new Function`, `importScripts`, `new Worker`, `WebAssembly`, no CDN script or fetch. Dynamic `import("./x.js")` are relative (same origin). `fetch` only for the manifest and the parts (same origin). So no `unsafe-eval`, no CDN.
+- Install button, install dialog and Lit use `adoptedStyleSheets` and `new CSSStyleSheet().replaceSync` (allowed by the CSP) and CSSOM calls (`style.setProperty`, `styleMap`, also allowed). They do not need `unsafe-inline` in Chrome and Edge, the browsers that have Web Serial.
+- Inline style that the CSP would block, all outside the install path: (1) the `<style>` and `innerHTML` of the log console (`ewt-console`, install-dialog), only the look of the console; (2) static `style="width: 28px..."` attributes in the "no port picked" dialog svg; (3) `createElement("style")` fallbacks in `install-button.js` and `styles-*.js`, taken only when constructable stylesheets are missing. Effect: cosmetic loss in the console and an icon, no loss of function. A pytest pins these three files; a new version needs a new read.
+- Hard-coded URLs: `my.home-assistant.io` links (only with a Home Assistant manifest field, which ours lacks) and driver download links (silabs, wch) as plain anchors in the error dialog. Navigation, not a fetch; `default-src 'none'` does not stop it.
+- Decision: the CSP stays as in D8; no `unsafe-inline`, no `esptool-js` fallback needed. Not tested in a real browser (no Chrome here): the owner confirms the dialog opens and flashes at the first manual test.
+- Erase checkbox: the install dialog takes its erase choice from the manifest (`new_install_prompt_erase` asks in the dialog); the page cannot switch it per click with one fixed manifest. The checkbox only shows a hint ("choose Erase device").
+
+## T10 findings
+Checked 2026-12-16 with `docker manifest inspect` (no pull). No live run.
+- `ghcr.io/speaches-ai/speaches:0.8.3-cpu`: exists, same index digest as `latest-cpu` (first manifest sha256:1d4f852f...). Pinned to the versioned tag.
+- `ghcr.io/ggml-org/llama.cpp:server-b11146`: index exists. The tag list could not be read (curl blocked by a hook), so the tag was found by probing build numbers; b11146 was the newest hit (the wide scan above b11160 did not finish). **UNVERIFIED: whether b11146 is at or after the merge of Nanbeige4.2 support (PR 25994).** It probably predates it. The owner must find a newer `server-b<N>` tag and bump it in `compose.yaml` before the first run.
+- Piper voice ids UNVERIFIED (Hugging Face not queried): `speaches-ai/piper-en_US-amy-medium`, `speaches-ai/piper-pl_PL-darkman-medium`, `speaches-ai/piper-uk_UA-ukrainian_tts-medium`. STT `Systran/faster-whisper-small`.
+- UNVERIFIED: speaches preload env `PRELOAD_MODELS`, its cache path `/home/ubuntu/.cache/huggingface/hub`, llama.cpp `LLAMA_CACHE=/cache`, `read_only` on speaches and llm, and whether llama.cpp loads Nanbeige4.3 (amendment 19).
+- `.env.example` has no `OTA_TTS_VOICE_*` lines: `test_qa_029` forbids that substring in `.env.example` and `compose.yaml`.
+- Postgres keeps `cap_drop: [ALL]` plus `cap_add` CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID (the image entrypoint needs them).
+- Stale tests (not T10 files): `test_db_setup_guide.py::test_migrate_reads_only_the_migrate_env_file` and `::test_server_has_no_database_url_mapping` expect the short `env_file: .env` form and `${OTA_DEVICE_ID:?`. Amendment 6 (`required: false`) overrides; they need updating.
+- The firmware image runs as uid 10001 and writes `/firmware`; a fresh named volume is root-owned unless the image has that dir owned by 10001 (T11 check).
+
+Budget (limits, `compose.yaml` header table; one-shots excluded, they run first and exit):
+
+| service | cpus | mem MB |
+|---|---|---|
+| server | 0.5 | 256 |
+| postgres | 0.3 | 256 |
+| speaches | 1.5 | 1536 |
+| llm | 3.0 | 3584 |
+| total | 5.3 | 5632 |
+
+One-shots: db-setup 0.2/128, migrate 0.2/128, firmware 0.5/128. Without profile `local`: 0.8 CPU, 512 MB.
