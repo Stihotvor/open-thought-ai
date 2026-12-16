@@ -32,11 +32,13 @@ from .agent import LANGUAGE_NAMES as LANGUAGE_NAMES
 from .agent import SENTENCE_END, confirmation_reply, read_chat
 from .agent import system_prompt as system_prompt
 from .audio import AudioError, normalize_peak, pcm_to_wav, wav_to_pcm
+from .config import Settings
+from .db.voice_settings import VoiceSettings
 from .endpoints import TTS
 from .hub.types import ToolContext
 from .protocol import TurnError
 from .providers import CALL_CAPS, MAX_TTS_TEXT, ModelClient, ProviderError, new_turn_budget
-from .ratelimit import CallCapExceeded, DeadlineExceeded, RateLimited, TurnBudget
+from .ratelimit import TURN_DEADLINE, CallCapExceeded, DeadlineExceeded, RateLimited, TurnBudget
 from .reply import History, Notify, ReplyChunk, no_notify
 from .timing import StageTimer, format_line
 from .vad import trim_speech
@@ -55,6 +57,11 @@ STAGE_CODES = {
     "chat": "llm_failed",
     "tts": "tts_failed",
 }
+
+
+def resolve_voice(settings: Settings, voice: VoiceSettings) -> str:
+    """The TTS voice: the voice setting if set, else the env voice of the language."""
+    return voice.voice or settings.voice_for(voice.language)
 
 
 def _split_long(sentence: str) -> list[str]:
@@ -267,7 +274,9 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
         extra: str = "",
         *,
         timer: TimerFactory = StageTimer,
+        deadline_s: float = TURN_DEADLINE,
     ) -> None:
+        self.deadline_s = deadline_s
         self.client = client
         self.language = language
         self.voice = voice
@@ -381,7 +390,7 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
     ) -> AsyncGenerator[ReplyChunk]:
         speech = await speech_only(pcm)  # before any provider call
         clock.mark("vad")
-        budget = new_turn_budget()
+        budget = new_turn_budget(self.deadline_s)
         text = await staged(
             "stt", self.client.transcribe(pcm_to_wav(speech), self.language, budget)
         )

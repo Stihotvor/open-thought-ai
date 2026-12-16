@@ -25,7 +25,14 @@ from typing import Any
 import httpx
 
 from .endpoints import CHAT, STT, TTS, ConfigError, RoleConfig
-from .ratelimit import DeadlineExceeded, Retryable429, TokenBucket, TurnBudget, limited_call
+from .ratelimit import (
+    TURN_DEADLINE,
+    DeadlineExceeded,
+    Retryable429,
+    TokenBucket,
+    TurnBudget,
+    limited_call,
+)
 
 log = logging.getLogger(__name__)
 
@@ -56,8 +63,8 @@ class ProviderError(Exception):
         self.status = status
 
 
-def new_turn_budget() -> TurnBudget:
-    return TurnBudget(max_calls=CALL_CAPS)
+def new_turn_budget(deadline_s: float = TURN_DEADLINE) -> TurnBudget:
+    return TurnBudget(max_calls=CALL_CAPS, deadline_s=deadline_s)
 
 
 def make_http_client() -> httpx.AsyncClient:

@@ -68,3 +68,14 @@ def test_global_limit_zero_turns_lock_off(monkeypatch: pytest.MonkeyPatch) -> No
     results = [t.record_failure(f"2.2.2.{i}") for i in range(50)]
     assert "global_lock" not in results
     assert t.check("9.9.9.9") == 0
+
+
+def test_turn_deadline_default_and_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("OTA_TURN_DEADLINE_S", raising=False)
+    assert load().turn_deadline_s == 8.0
+    monkeypatch.setenv("OTA_TURN_DEADLINE_S", "30")
+    assert load().turn_deadline_s == 30.0
+    for bad in ("0", "-1", "301"):
+        monkeypatch.setenv("OTA_TURN_DEADLINE_S", bad)
+        with pytest.raises(ValueError):
+            load()

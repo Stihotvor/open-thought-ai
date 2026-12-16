@@ -56,6 +56,19 @@ class Settings(BaseSettings):
     # Failed logins (all IPs together) that start the global lock. 0 turns the global lock off.
     web_login_global_limit: int = Field(default=20, ge=0, le=1000)
 
+    # Turn deadline in seconds (a CPU model needs more than 8) and the TTS voice per language,
+    # used when the voice setting is empty (first-manual-test D7).
+    turn_deadline_s: float = Field(default=8.0, gt=0, le=300)
+    tts_voice_en: str = ""
+    tts_voice_pl: str = ""
+    tts_voice_uk: str = ""
+
+    def voice_for(self, language: str) -> str:
+        """The env voice of a language, "" (provider default) when none is set."""
+        return {"en": self.tts_voice_en, "pl": self.tts_voice_pl, "uk": self.tts_voice_uk}.get(
+            language, ""
+        )
+
     @field_validator("web_trusted_proxies")
     @classmethod
     def _check_proxies(cls, value: str) -> str:

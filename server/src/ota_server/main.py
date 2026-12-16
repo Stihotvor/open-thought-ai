@@ -18,7 +18,7 @@ from .mcp.policy import SafeConnectionPolicy
 from .mcp.registry import McpRegistry
 from .mcp.source import McpSource
 from .mcp.toolfilter import HashToolFilter
-from .pipeline import VoicePipeline
+from .pipeline import VoicePipeline, resolve_voice
 from .providers import ModelClient, make_http_client
 from .registry_sync_loop import build_records, registry_sync_loop
 from .reply import ReplySource
@@ -37,7 +37,13 @@ async def start_reply_source(
         return echo
     roles = voice_roles(model_env())
     http = await stack.enter_async_context(make_http_client())
-    return VoicePipeline(ModelClient(roles, http), voice.language, voice.voice, voice.system_prompt)
+    return VoicePipeline(
+        ModelClient(roles, http),
+        voice.language,
+        resolve_voice(settings, voice),
+        voice.system_prompt,
+        deadline_s=settings.turn_deadline_s,
+    )
 
 
 async def start_mcp_sources(settings: Settings, stack: AsyncExitStack) -> list[McpSource]:
