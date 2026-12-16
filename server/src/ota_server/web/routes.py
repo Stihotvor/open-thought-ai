@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends
 
 from . import (
     page_auth,
+    page_device,
     page_flasher,
     page_history,
     page_mcp,
@@ -25,6 +26,7 @@ def build_router() -> APIRouter:
         page_mcp,
         page_tools,
         page_settings,
+        page_device,
         page_history,
         page_flasher,
         page_auth,

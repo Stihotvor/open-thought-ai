@@ -33,6 +33,7 @@ WEB_PREFIXES = (
     "/reauth",
     "/flasher",
     "/firmware",
+    "/device",
 )
 
 

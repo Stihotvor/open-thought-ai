@@ -13,6 +13,7 @@ from .db.settings import DbSettings
 from .db.voice_settings import VoiceSettings, load_voice_settings
 from .endpoints import voice_roles
 from .gateway import router
+from .hub.token_holder import TokenHolder, load_token_hash
 from .mcp.config import load_servers
 from .mcp.policy import SafeConnectionPolicy
 from .mcp.registry import McpRegistry
@@ -107,6 +108,9 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         voice.updated_at,
         voice.language,
         voice.volume,
+    )
+    application.state.token_holder = TokenHolder(
+        await asyncio.to_thread(load_token_hash, db_settings, settings.device_token_sha256)
     )
     async with AsyncExitStack() as stack:
         await stack.enter_async_context(retention_task(db_settings))

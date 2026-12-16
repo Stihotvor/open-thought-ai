@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block content %}
+<p>Regenerating the device token makes the old token stop working at once. The connected
+device is disconnected, and it must be provisioned again with the new token.</p>
+<form method="post" action="/device/token">
+<input type="hidden" name="csrf" value="{{ csrf_token }}">
+<p><button type="submit">Regenerate device token</button></p>
+</form>
+{% endblock %}
