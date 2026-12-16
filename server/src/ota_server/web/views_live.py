@@ -90,6 +90,7 @@ class ToolView:
     description: str
     confirm: bool
     state: str = LIVE
+    tool_id: str = ""
 
 
 def build_tools(
@@ -108,6 +109,7 @@ def build_tools(
             "",
             bool(row["confirm"]),
             STALE if row["stale"] else NOT_LIVE,
+            str(row["id"]) if row.get("id") is not None else "",
         )
         for row in stored
         if f"{row['server']}{SEP}{row['name']}" not in seen

@@ -24,10 +24,21 @@ LIST_NEXT_SQL = (
 )
 STALE_DAYS = 30  # docs/data-model.md: tools not seen for 30 days are stale
 STORED_TOOLS_SQL = (
-    "SELECT s.name AS server, t.name, t.confirm, "
+    "SELECT t.id, s.name AS server, t.name, t.confirm, "
     f"t.seen_at < now() - make_interval(days => {STALE_DAYS}) AS stale "  # nosec B608
     "FROM tool t JOIN mcp_server s ON s.id = t.mcp_server_id "
     "WHERE s.transport <> 'device' ORDER BY s.name, t.name"
+)
+# Server-side stale check: the age is decided here, never by the form. The device row is no target.
+DELETE_STALE_TOOL_SQL = (
+    "DELETE FROM tool WHERE id = CAST(:id AS uuid) "
+    f"AND seen_at < now() - make_interval(days => {STALE_DAYS}) "  # nosec B608
+    "AND mcp_server_id IN (SELECT id FROM mcp_server WHERE transport <> 'device') "
+    "RETURNING id"
+)
+TOOL_NAME_SQL = (
+    "SELECT s.name AS server, t.name FROM tool t JOIN mcp_server s ON s.id = t.mcp_server_id "
+    "WHERE t.id = CAST(:id AS uuid)"
 )
 EXISTS_SQL = "SELECT id FROM conversation WHERE id = CAST(:id AS uuid)"
 TURNS_SQL = (
@@ -53,6 +64,18 @@ def list_conversations(conn: Connection, cursor: tuple[str, str] | None) -> list
 
 def stored_tools(conn: Connection) -> list[Row]:
     return list(conn.execute(text(STORED_TOOLS_SQL)).mappings().all())
+
+
+def delete_stale_tool(conn: Connection, tool_id: str) -> bool:
+    """Delete one stored tool if it was not seen for STALE_DAYS. True when a row was deleted."""
+    row = conn.execute(text(DELETE_STALE_TOOL_SQL), {"id": tool_id}).first()
+    return row is not None
+
+
+def tool_names(conn: Connection, tool_id: str) -> tuple[str, str] | None:
+    """The (server, tool) names of a stored tool, for the liveness check."""
+    row = conn.execute(text(TOOL_NAME_SQL), {"id": tool_id}).mappings().first()
+    return None if row is None else (row["server"], row["name"])
 
 
 def conversation_exists(conn: Connection, conversation_id: str) -> bool:

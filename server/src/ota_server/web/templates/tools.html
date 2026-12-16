@@ -2,13 +2,17 @@
 {% block content %}
 {% if tools %}
 <table>
-<tr><th>Tool</th><th>Description</th><th>Confirm</th><th>State</th></tr>
+<tr><th>Tool</th><th>Description</th><th>Confirm</th><th>State</th><th></th></tr>
 {% for t in tools %}
 <tr>
 <td>{{ t.full_name }}</td>
 <td>{{ t.description }}</td>
 <td>confirm: {{ "yes" if t.confirm else "no" }}</td>
 <td>{{ t.state }}</td>
+<td>{% if t.state == "stale" and t.tool_id %}<form method="post" action="/tools/{{ t.tool_id }}/delete">
+<input type="hidden" name="csrf" value="{{ csrf_token }}">
+<button type="submit">Delete</button>
+</form>{% endif %}</td>
 </tr>
 {% endfor %}
 </table>
