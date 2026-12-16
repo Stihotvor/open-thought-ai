@@ -85,7 +85,8 @@ def test_env_holds_hash_not_token(tmp_path: Path, capsys: pytest.CaptureFixture[
     env = tmp_path / ".env"
     digest = hashlib.sha256(token.encode()).hexdigest()
     assert _value(env, "OTA_DEVICE_TOKEN_SHA256") == digest
-    assert _value(env, "OTA_ADMIN_PASSWORD_HASH").startswith("$argon2id$")
+    # Compose reads $ in an unquoted value as a variable, so the hash must be single-quoted.
+    assert re.fullmatch(r"'\$argon2id\$[^']+'", _value(env, "OTA_ADMIN_PASSWORD_HASH"))
     assert all(token not in (tmp_path / n).read_text() for n in NAMES)
 
 

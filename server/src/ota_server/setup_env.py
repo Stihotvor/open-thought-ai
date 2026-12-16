@@ -48,7 +48,8 @@ def render_env(s: Secrets) -> str:
         [
             ("OTA_DEVICE_ID", d.DEVICE_ID),
             ("OTA_DEVICE_TOKEN_SHA256", token_hash),
-            ("OTA_ADMIN_PASSWORD_HASH", hash_password(s.admin_password)),
+            # Single quotes: compose reads $ in an unquoted value as a variable.
+            ("OTA_ADMIN_PASSWORD_HASH", f"'{hash_password(s.admin_password)}'"),
             ("OTA_DATABASE_URL", _url(app_role_name(d.DEVICE_ID), s.app_password)),
             ("OTA_WEB_ENABLED", "true"),
             ("OTA_WEB_ALLOWED_CLIENTS", d.GATEWAY_IP),
