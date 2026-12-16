@@ -74,7 +74,7 @@ def test_detail_keys_are_limited_and_values_typed() -> None:
     writer(conn).record("lockout", "::1", cast(Any, detail))
     sent = insert_params(conn)["detail"]
     assert "hunter2" not in sent and "flag" not in sent
-    assert set(DETAIL_KEYS) == {"reason", "locked_for"}
+    assert set(DETAIL_KEYS) == {"reason", "locked_for", "keys", "tool_id"}
     assert '"locked_for": 60' in sent
 
 
@@ -130,6 +130,7 @@ def test_events_match_the_decision() -> None:
     assert set(EVENTS) == {
         "login_ok", "login_failed", "lockout", "logout",
         "reauth_ok", "reauth_failed", "csrf_rejected",
+        "settings_changed", "token_regenerated", "tool_deleted", "admin_unlocked",
     }  # fmt: skip
 
 
@@ -148,7 +149,7 @@ def test_migration_sql_shape() -> None:
     text = " ".join(module.UPGRADE_STATEMENTS)
     assert "CREATE TABLE admin_audit" in text and "ota_" not in text
     assert "bigserial" in text and "inet" in text and "jsonb" in text
-    for event in EVENTS:
+    for event in EVENTS[:7]:  # the events of this migration; 0006 adds the rest
         assert f"'{event}'" in text
     assert "(ts)" in text
     assert "REVOKE UPDATE, DELETE, TRUNCATE" in text

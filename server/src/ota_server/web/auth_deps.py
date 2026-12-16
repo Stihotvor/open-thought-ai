@@ -19,7 +19,7 @@ SESSION_COOKIE = "ota_session"
 LOGIN_URL = "/login"
 REAUTH_WINDOW_S = 300.0
 # `next` can only be one of these exact paths. Anything else becomes "/".
-NEXT_PATHS: tuple[str, ...] = ("/", "/mcp", "/tools", "/settings", "/history")
+NEXT_PATHS: tuple[str, ...] = ("/", "/mcp", "/tools", "/settings", "/history", "/device")
 
 
 def auth_state(request: Request) -> AuthState:
@@ -92,11 +92,18 @@ def safe_next(value: str | None) -> str:
     return value if value in NEXT_PATHS and value is not None else "/"
 
 
+def reauth_page(path: str) -> str:
+    """The GET page of a write route: /device/token returns to /device, and so on."""
+    if path in NEXT_PATHS:
+        return path
+    return "/" + path.lstrip("/").split("/", 1)[0]
+
+
 def require_recent_auth(request: Request, session: Session = Depends(require_session)) -> Session:
     """For dangerous actions: a password check in the last 5 minutes, else 303 to /reauth."""
     state = auth_state(request)
     if state.clock() - session.reauth_at >= REAUTH_WINDOW_S:
-        target = quote(safe_next(request.url.path), safe="")
+        target = quote(safe_next(reauth_page(request.url.path)), safe="")
         raise redirect_error(f"/reauth?next={target}")
     return session
 
