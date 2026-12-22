@@ -6,21 +6,23 @@
 - One module holds the logging setup. Today four modules repeat it.
 
 ## Technical Constraints
-- Python 3.12, standard library `logging`. No new dependency.
+- Python 3.12 or newer, standard library `logging`. No new dependency.
 - `OTA_LOG_FORMAT`: `text` (default) or `json` (owner answer).
 - `OTA_LOG_LEVEL`: `DEBUG`, `INFO` (default), `WARNING`, `ERROR`. Case does not matter.
-- The level applies to the `ota_server` loggers. Library loggers never go below `INFO` (owner answer). `httpx` and `httpcore` never go below `WARNING`, because their `INFO` lines hold full URLs.
+- The level applies to the `ota_server` loggers. Library loggers never go below `INFO` (owner answer). `httpx`, `httpcore` and `mcp` never go below `WARNING`, because their `INFO` lines can hold full URLs.
 - The default text line stays `%(asctime)s %(levelname)s %(name)s %(message)s`.
 - Logs go to stderr.
 - uvicorn configures its own handlers before it imports the app. The server must take them over, so that one format applies.
-- The rule of #33 stays: no secret in a log line. A traceback holds no exception message.
+- No secret in `ota_server` lines on the tested paths, and no exception message in a traceback of any logger. The first line of a library message is not cleaned.
 
 ## Edge Cases
 - `python -m ota_server.latency_run` names its logger `__main__`, which is outside `ota_server`.
 - `latency_run` keeps library loggers at `WARNING`.
 - The setup runs twice in one process (`create_app` in tests). It must not add a second handler or remove the handlers of others.
 - A message holds a newline, a quote or non-ASCII text. A JSON record stays on one line.
+- A library message has more than one line. Only the first line stays, with a note of the cut lines.
 - A record has a traceback. In JSON it stays in the same record.
+- An `OTA_LOG_*` variable is empty. The default applies.
 
 ## Failure Modes
 - A bad level or format stops the server or the CLI with an error that names the variable. It does not fall back in silence.
