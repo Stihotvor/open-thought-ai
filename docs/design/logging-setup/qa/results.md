@@ -2,7 +2,7 @@
 
 Date: 2026-12-22. Branch: `feat/85-logging-setup` (as given by the caller).
 
-Totals: 15 pass, 3 partial, 0 fail, 2 not-automated.
+Totals: 16 pass, 4 partial, 0 fail, 0 not-automated.
 
 Full run: `server/.venv/bin/pytest -p no:cacheprovider server/tests -q --cov=ota_server`:
 1646 passed, 1 failed, 177 skipped, 1 deselected, coverage 98 %.
@@ -29,8 +29,8 @@ Test files are under `/home/yevhend/claude-projects/open-thought-ai/server/tests
 | QA-015 | pass | qa `test_qa_015_bad_proxy_list_stops_the_server` |
 | QA-016 | pass | qa `test_qa_016_schema_mismatch_is_logged` (fake database connection, not PostgreSQL) |
 | QA-017 | pass | qa `test_qa_017_access_log_stays_off` |
-| QA-018 | not-automated | Needs T4 (compose and env example), deferred by the blocker in `decision.md`, "Cut from this delivery". |
-| QA-019 | not-automated | Needs T4 (logging guide), deferred by the same blocker. |
+| QA-018 | pass | `test_compose.py` `test_log_variables_reach_all_three_services`, and `docker compose config` shows both values for the three services. Added after the first QA run |
+| QA-019 | partial | `test_compose.py` `test_log_variables_are_documented` checks the names and the link. The Alloy example was not run |
 | QA-020 | partial | No `basicConfig` in `server/src` (secrets `test_no_other_logging_setup`), coverage 98 %. The gate did not fully pass here: one test fails (below). ruff and mypy were not run, because the hook allows only test runners. |
 
 ## Failing test

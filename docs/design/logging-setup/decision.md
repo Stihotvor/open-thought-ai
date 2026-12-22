@@ -109,11 +109,6 @@ A crash before the setup runs, `print` output of the CLIs, the output of MCP std
 - The first line of a library message can hold a secret (see Limits).
 - The takeover depends on the uvicorn logger names.
 
-## Cut from this delivery
-The compose, example and guide task is deferred, because a secrets hook refused its edits. These are not in this change: `compose.yaml`, the env example file, `docs/guides/logging.md`, the user guide link and the two compose tests.
-The two log variables in the main env file reach only the `server` service. For `migrate` and `db-setup`, set them in the env file of each service.
-The rows for these files in the table below describe the deferred work.
-
 ## Alternatives Considered
 - **A `dictConfig` file for uvicorn `--log-config`.** Standard and editable without code. It still needs code for the level and for the JSON formatter. It fails when a developer starts uvicorn without the flag. Rejected.
 - **`structlog` or `python-json-logger`.** Less formatter code. It adds a dependency, and third-party records need a bridge. Rejected for one device. Look again if we add context ids.
