@@ -96,7 +96,9 @@ erDiagram
   - The cutoff is `now() - retention_days` and is read once per run. The test is strict `<`: a row exactly at the cutoff stays.
   - A conversation with `ended_at` null uses `started_at` for its age.
   - Each batch is one transaction of at most 500 rows. It starts with a transaction-level advisory lock (`pg_try_advisory_xact_lock`). A busy lock ends the run with `busy`.
-  - The batch picks rows with `FOR UPDATE SKIP LOCKED`. A row locked by another transaction stays for the next run.
+  - The batch picks rows with `FOR UPDATE SKIP LOCKED`. A row locked by another transaction is skipped. It goes in a later batch or run. So `ok` does not mean that no expired row is left.
+  - Catch-up after downtime: the conversation phase has no batch limit. One run deletes the whole backlog in batches of at most 500. A run that ends `busy` or `failed` keeps its committed batches and leaves the rest for the next run.
+  - Error 23503 (foreign key violation) can occur only on the side that inserts a turn (READ COMMITTED): the insert waits for the delete of its conversation and then fails. The delete itself cannot raise it, because turns go by cascade. The future turn writer must handle this error.
 - Audit phase: after the conversation phase, the job calls `purge_admin_audit` for `admin_audit`. The 30 day floor holds whatever the setting says. One run does at most 200 batches. `ota-retention --dry-run` counts the rows and deletes nothing.
 - Accepted risk: the app role can UPDATE `settings`, so a thief can lower `audit_retention_days` to 30 and call the function. Rows older than 30 days then go. Rows younger than 30 days stay. Each purge now leaves an `audit_purge` row and the job logs a warning when the days change, so the attack is no longer silent. Option (b2) in `docs/design/audit-retention/decision.md` removes this risk.
 - Qdrant purge (points with `created_at < now() - memory_retention_days`, payload index on `created_at`): **deferred**. The job does not touch Qdrant yet.
