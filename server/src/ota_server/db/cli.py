@@ -6,11 +6,14 @@ Downgrade needs both --downgrade and --allow-downgrade. Log lines never hold the
 
 import argparse
 import logging
+import sys
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from ota_server.config import ENV_FILE
 from ota_server.db.migrate import MigrationError, migrate
 from ota_server.db.settings import DbSettings
+from ota_server.logsetup import configure_logging, load_log_settings
 
 log = logging.getLogger(__name__)
 
@@ -30,7 +33,11 @@ def main(
     migrate_fn: Callable[..., Any] = migrate,
     load: Callable[[], DbSettings] = lambda: DbSettings(),  # type: ignore[call-arg]
 ) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    try:
+        configure_logging(load_log_settings(ENV_FILE))
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 1
     args = _parser().parse_args(argv)
     if args.downgrade and not args.allow_downgrade:
         log.error("a downgrade needs --allow-downgrade")

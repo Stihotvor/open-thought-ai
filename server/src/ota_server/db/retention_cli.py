@@ -9,9 +9,11 @@ import argparse
 import sys
 from collections.abc import Callable, Sequence
 
+from ota_server.config import ENV_FILE
 from ota_server.db.audit_retention import run_audit_retention
 from ota_server.db.retention import run_retention
 from ota_server.db.settings import DbSettings
+from ota_server.logsetup import configure_logging, load_log_settings
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -34,6 +36,10 @@ def main(
     *,
     load: Callable[[], DbSettings] = lambda: DbSettings(),  # type: ignore[call-arg]
 ) -> int:
+    try:
+        configure_logging(load_log_settings(ENV_FILE))
+    except ValueError as exc:
+        return _error(str(exc))
     args = _parser().parse_args(argv)
     try:
         settings = load()
