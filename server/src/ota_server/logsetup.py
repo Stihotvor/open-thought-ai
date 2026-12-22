@@ -7,6 +7,7 @@ database URL.
 import contextlib
 import json
 import logging
+import re
 import traceback
 from datetime import UTC, datetime
 from typing import Literal, TextIO, get_args
@@ -23,6 +24,9 @@ LIMIT_LINE = "(more exceptions not shown)"
 CAUSE_LINE = "The above exception was the direct cause of the following exception:"
 CONTEXT_LINE = "During handling of the above exception, another exception occurred:"
 FORMAT_ERROR = "log record could not be formatted"
+# Control characters and Unicode line breaks. A client value with one could forge a text line
+# or drive the terminal (issue #123). A tab can do neither.
+_UNSAFE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029]")
 
 
 class LogSettings(BaseSettings):
@@ -121,6 +125,10 @@ def _message(record: logging.LogRecord) -> str:
     return f"{lines[0]} [+{len(lines) - 1} lines cut]"
 
 
+def _escape(text: str) -> str:
+    return _UNSAFE.sub(lambda match: repr(match[0])[1:-1], text)
+
+
 def _exception(record: logging.LogRecord) -> str | None:
     error = record.exc_info[1] if record.exc_info else None
     return None if error is None else safe_traceback(error)
@@ -129,7 +137,8 @@ def _exception(record: logging.LogRecord) -> str | None:
 # Both formatters replace format(), so they never read or set exc_text and drop stack_info.
 class _TextFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
-        line = f"{self.formatTime(record)} {record.levelname} {record.name} {_message(record)}"
+        message = _escape(_message(record))
+        line = f"{self.formatTime(record)} {record.levelname} {record.name} {message}"
         trace = _exception(record)
         return line if trace is None else f"{line}\n{trace}"
 
