@@ -1,0 +1,24 @@
+{
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Add reconnect tests: disconnect or replacement mid-reply, late end of the old session, no audio or history carry-over (decision.md)",
+      "size": "M",
+      "depends_on": [],
+      "done_when": "From the repo root: `cd server && for i in $(seq 10); do timeout 15 uv run --locked pytest -q tests/test_reconnect.py || exit 1; done && uv run --locked ruff check tests/test_reconnect.py && uv run --locked ruff format --check tests/test_reconnect.py && uv run --locked mypy src tests` exits 0.",
+      "files": ["server/tests/test_reconnect.py"],
+      "agent": "py-coder",
+      "issue": 39
+    },
+    {
+      "id": "T2",
+      "title": "Add server restart test: SIGTERM with a live device mid-reply, close code 1012, clean exit in 5 s or less, restart on the same port (decision.md)",
+      "size": "M",
+      "depends_on": [],
+      "done_when": "From the repo root: `cd server && for i in $(seq 10); do timeout 15 uv run --locked pytest -q tests/test_server_restart.py || exit 1; done && uv run --locked ruff check tests/test_server_restart.py && uv run --locked ruff format --check tests/test_server_restart.py && uv run --locked mypy src tests` exits 0.",
+      "files": ["server/tests/test_server_restart.py"],
+      "agent": "py-coder",
+      "issue": 39
+    }
+  ]
+}
