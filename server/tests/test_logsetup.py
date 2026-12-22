@@ -1,5 +1,6 @@
 """Tests of the logging setup (issue #85), one per scenario of spec T1."""
 
+import asyncio
 import json
 import logging
 import re
@@ -7,7 +8,10 @@ import sys
 import traceback
 
 import pytest
+from test_session import new_session
 
+from ota_server.hub.hub import McpHub
+from ota_server.hub.types import CallCtx, ToolCall
 from ota_server.logsetup import (
     Format,
     LogHandler,
@@ -276,3 +280,31 @@ def test_handle_error_survives_a_broken_stream() -> None:
     handler = _marked()[0]
     handler.stream = object()  # type: ignore[assignment]
     handler.handle(logging.LogRecord("ota_server", 20, "f.py", 1, "hi", None, None))
+
+
+@pytest.mark.parametrize("char", ["\n", "\r", "\x0b", "\x1b", "\x85", "\u2028", "\u2029"])
+def test_text_message_cannot_start_a_line(char: str, capsys: pytest.CaptureFixture[str]) -> None:
+    _setup()
+    logging.getLogger("ota_server.demo").info("a%s\tb", char)
+    output = capsys.readouterr().err
+    assert len(output.splitlines()) == 1
+    assert output.endswith(f"ota_server.demo a{repr(char)[1:-1]}\tb\n")
+
+
+FORGED = "x\n2026-01-01 00:00:00,000 ERROR ota_server.gateway forged"
+
+
+def test_message_type_from_the_device_gives_one_line(capsys: pytest.CaptureFixture[str]) -> None:
+    _setup()
+    asyncio.run(new_session().handle_text({"type": FORGED}))
+    lines = capsys.readouterr().err.splitlines()
+    assert len(lines) == 1
+    assert r"ignored message type x\n2026" in lines[0]
+
+
+def test_tool_name_from_the_model_gives_one_line(capsys: pytest.CaptureFixture[str]) -> None:
+    _setup()
+    asyncio.run(McpHub([]).run(ToolCall("c1", FORGED, {}), CallCtx()))
+    lines = capsys.readouterr().err.splitlines()
+    assert len(lines) == 1
+    assert r"tool call x\n2026" in lines[0]
