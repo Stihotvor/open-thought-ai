@@ -9,7 +9,6 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from pg_support import PURGE, AppInstance, owner_exec, purge_once, refused, seed_audit
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
 
@@ -19,6 +18,8 @@ from ota_server.db.migrate import migrate
 from ota_server.db.names import schema_name
 from ota_server.db.retention import RetentionResult, run_retention
 from ota_server.db.settings import DbSettings
+
+from .pg_support import PURGE, AppInstance, owner_exec, purge_once, refused, seed_audit
 
 
 def count_rows(app_instance: AppInstance) -> int:

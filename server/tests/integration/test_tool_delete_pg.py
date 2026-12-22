@@ -1,11 +1,12 @@
 """DELETE_STALE_TOOL_SQL through the app role on a migrated database."""
 
-from pg_support import AppInstance
 from sqlalchemy import Engine, text
 
 from ota_server.db.engine import connect
 from ota_server.db.registry_sync import ServerRecord, ToolRecord, sync_registry
 from ota_server.web import queries
+
+from .pg_support import AppInstance
 
 
 def tool_id(engine: Engine, inst: AppInstance, name: str) -> str:
