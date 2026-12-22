@@ -1,7 +1,6 @@
 """0006: new audit events and settings.device_token_sha256 against a real Postgres 16."""
 
 import pytest
-from pg_support import AppInstance, owner_exec, refused
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
@@ -9,6 +8,8 @@ from ota_server.db.engine import connect
 from ota_server.db.migrate import migrate
 from ota_server.db.names import quoted_schema_name
 from ota_server.db.setup import setup_instance
+
+from .pg_support import AppInstance, owner_exec, refused
 
 NEW_EVENTS = ("settings_changed", "token_regenerated", "tool_deleted", "admin_unlocked")
 GOOD_HASH = "a" * 63 + "0"

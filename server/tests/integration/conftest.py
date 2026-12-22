@@ -5,7 +5,6 @@ import uuid
 from collections.abc import Callable, Iterator
 
 import pytest
-from pg_support import AppInstance
 from pydantic import SecretStr
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import make_url
@@ -16,6 +15,8 @@ from ota_server.db.names import quoted_schema_name
 from ota_server.db.settings import DbSettings
 from ota_server.db.setup import setup_instance
 from ota_server.db.setup_settings import SetupSettings
+
+from .pg_support import AppInstance
 
 TEST_URL_VAR = "OTA_TEST_DATABASE_URL"
 

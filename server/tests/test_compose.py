@@ -196,6 +196,22 @@ def test_example_env_files_are_placeholders_and_ignored() -> None:
     assert "replace-me" in setup and "POSTGRES_PASSWORD" in setup
 
 
+def test_log_variables_reach_all_three_services() -> None:
+    for name in ("server", "migrate", "db-setup"):
+        env = _services()[name].get("environment", {})
+        assert env.get("OTA_LOG_LEVEL") == "${OTA_LOG_LEVEL:-INFO}", name
+        assert env.get("OTA_LOG_FORMAT") == "${OTA_LOG_FORMAT:-text}", name
+
+
+def test_log_variables_are_documented() -> None:
+    guides = ROOT / "docs" / "guides"
+    for path in (ROOT / ".env.example", guides / "logging.md"):
+        text = path.read_text(encoding="utf-8")
+        for name in ("OTA_LOG_LEVEL", "OTA_LOG_FORMAT"):
+            assert name in text, (path.name, name)
+    assert "](logging.md)" in (guides / "user-guide.md").read_text(encoding="utf-8")
+
+
 @pytest.mark.skipif(shutil.which("docker") is None, reason="docker not installed")
 def test_compose_config_is_valid() -> None:
     result = subprocess.run(  # noqa: S603

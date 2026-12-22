@@ -1,0 +1,42 @@
+{"tasks": [
+  {
+    "id": "T1",
+    "title": "Add the logsetup module: settings, formatters, handler, configure_logging",
+    "size": "M",
+    "depends_on": [],
+    "done_when": "`cd server && uv run pytest tests/test_logsetup.py` passes. It covers levels and library floors (mcp included), the text line format, every record parsed as JSON for ota_server and uvicorn loggers (newline, quote, non-ASCII and traceback cases), the first-line cut of library messages, safe_traceback without any exception message, access log off stays off, repeat call, bad values without the input value, empty values, and handleError.",
+    "files": ["server/src/ota_server/logsetup.py", "server/tests/conftest.py", "server/tests/test_logsetup.py"],
+    "agent": "python-lead",
+    "issue": 85
+  },
+  {
+    "id": "T2",
+    "title": "Hide the input value in settings validation errors",
+    "size": "S",
+    "depends_on": [],
+    "done_when": "`cd server && uv run pytest tests/test_log_secrets.py` passes: a bad value that holds a secret does not appear in the validation error of any changed settings class, and the client and proxy lists give their fixed messages.",
+    "files": ["server/src/ota_server/config.py", "server/src/ota_server/db/settings.py", "server/src/ota_server/db/check.py", "server/src/ota_server/db/setup_settings.py", "server/tests/test_log_secrets.py"],
+    "agent": "python-lead",
+    "issue": 85
+  },
+  {
+    "id": "T3",
+    "title": "Use logsetup in the server and the CLIs, with secret tests for the failure paths",
+    "size": "M",
+    "depends_on": ["T1", "T2"],
+    "done_when": "In server/, `uv run pytest --cov` passes with coverage of 90 % or more, `grep -rn basicConfig src` finds nothing, the 5 existing lifespan tests pass unchanged, and tests/test_log_secrets.py finds 0 secrets in the output of each tested entry point failure path and log.exception site, in both formats at DEBUG, and in the create_app exception traceback.",
+    "files": ["server/src/ota_server/main.py", "server/src/ota_server/db/cli.py", "server/src/ota_server/db/setup_cli.py", "server/src/ota_server/db/retention_cli.py", "server/src/ota_server/latency_run.py", "server/tests/test_log_secrets.py"],
+    "agent": "python-lead",
+    "issue": 85
+  },
+  {
+    "id": "T4",
+    "title": "Pass OTA_LOG_LEVEL and OTA_LOG_FORMAT in compose and document them",
+    "size": "S",
+    "depends_on": ["T3"],
+    "done_when": "`cd server && uv run pytest tests/test_compose.py` passes: server, migrate and db-setup get both variables. The db-setup comment in compose.yaml says that the two log values come from .env. .env.example and docs/guides/logging.md document the variables, the guide documents the limits, and the user guide links to the guide.",
+    "files": ["compose.yaml", ".env.example", "docs/guides/logging.md", "docs/guides/user-guide.md", "server/tests/test_compose.py"],
+    "agent": "python-lead",
+    "issue": 85
+  }
+]}

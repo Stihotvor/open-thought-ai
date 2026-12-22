@@ -3,11 +3,12 @@
 from collections.abc import Callable
 
 import pytest
-from pg_support import AppInstance
 from sqlalchemy import Engine, text
 
 from ota_server.db.registry_sync import ServerRecord, ToolRecord, sync_registry
 from ota_server.web import queries
+
+from .pg_support import AppInstance
 
 
 @pytest.fixture

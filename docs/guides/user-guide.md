@@ -183,6 +183,10 @@ To keep the local profile but use another chat model, set `OTA_LOCAL_CHAT_HF` in
 Compose reads `.env` when it creates a container. Run `docker compose up -d` after you edit `.env`. A plain `restart` does not read it again.
 For a change from the Settings page, `docker compose restart server` is enough.
 
+## Logs
+
+Run `docker compose logs server`. To change the level or to collect the logs with Grafana Alloy, see [logging.md](logging.md).
+
 ## Troubleshooting
 
 | Problem | What to do |

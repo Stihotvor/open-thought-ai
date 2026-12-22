@@ -7,10 +7,10 @@ the numbers print with -s. The test only fails if the cached engine is clearly s
 import statistics
 import time
 
-from pg_support import AppInstance
-
 from ota_server.db.engine import make_engine
 from ota_server.web import db as web_db
+
+from .pg_support import AppInstance
 
 READS = 40
 

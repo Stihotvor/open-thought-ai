@@ -4,7 +4,6 @@ import hashlib
 
 import pytest
 from fastapi.testclient import TestClient
-from pg_support import AppInstance
 from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool
 
@@ -12,6 +11,8 @@ from ota_server import gateway
 from ota_server.config import Settings, get_settings
 from ota_server.db.voice_settings import load_voice_settings
 from ota_server.main import create_app
+
+from .pg_support import AppInstance
 
 TOKEN = "test-token-0123456789abcdef0123456789"
 

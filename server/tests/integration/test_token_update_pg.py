@@ -1,12 +1,13 @@
 """The page_device UPDATE through the app role on a migrated database."""
 
 import pytest
-from pg_support import AppInstance
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from ota_server.db.engine import connect
 from ota_server.web.page_device import UPDATE_SQL
+
+from .pg_support import AppInstance
 
 DIGEST = "b" * 64
 

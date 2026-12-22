@@ -6,7 +6,6 @@ Skipped without OTA_TEST_DATABASE_URL.
 import logging
 
 import pytest
-from pg_support import AppInstance, owner_exec, purge_once, refused, seed_audit
 from sqlalchemy import Engine, text
 
 from ota_server.db.audit_retention import run_audit_retention
@@ -15,6 +14,8 @@ from ota_server.db.migrate import migrate
 from ota_server.db.names import schema_name
 from ota_server.db.retention import RetentionResult
 from ota_server.db.settings import DbSettings
+
+from .pg_support import AppInstance, owner_exec, purge_once, refused, seed_audit
 
 
 def trace_rows(app_instance: AppInstance) -> list[dict[str, int]]:

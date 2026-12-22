@@ -7,13 +7,14 @@ from contextlib import AsyncExitStack, asynccontextmanager, suppress
 
 from fastapi import FastAPI
 
-from .config import Settings, get_settings, model_env
-from .db.check import check_startup
+from .config import ENV_FILE, Settings, get_settings, model_env
+from .db.check import RevisionMismatchError, check_startup
 from .db.settings import DbSettings
-from .db.voice_settings import VoiceSettings, load_voice_settings
-from .endpoints import voice_roles
+from .db.voice_settings import VoiceSettings, VoiceSettingsError, load_voice_settings
+from .endpoints import ConfigError, voice_roles
 from .gateway import router
 from .hub.token_holder import TokenHolder, load_token_hash
+from .logsetup import configure_logging, load_log_settings
 from .mcp.config import load_servers
 from .mcp.policy import SafeConnectionPolicy
 from .mcp.registry import McpRegistry
@@ -96,7 +97,7 @@ async def registry_sync_task(
 
 
 @asynccontextmanager
-async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+async def run_services(application: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()  # fail at startup on missing or invalid settings
     db_settings = DbSettings()  # type: ignore[call-arg]
     await asyncio.to_thread(check_startup)
@@ -120,8 +121,22 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         yield
 
 
+@asynccontextmanager
+async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+    """run_services, with each failure logged here: uvicorn keeps the first line only."""
+    try:
+        async with run_services(application):
+            yield
+    except (ConfigError, VoiceSettingsError, RevisionMismatchError) as exc:
+        log.error("startup refused: %s", exc)
+        raise
+    except Exception:
+        log.exception("lifespan failed")
+        raise
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    configure_logging(load_log_settings(ENV_FILE))
     application = FastAPI(title="open-thought-ai server", lifespan=lifespan)
     application.include_router(router)
     mount_web(application, settings or get_settings())

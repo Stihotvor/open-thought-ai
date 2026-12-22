@@ -25,7 +25,9 @@ def parse_networks(text: str) -> frozenset[IPv4Network | IPv6Network]:
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="OTA_", env_file=ENV_FILE, extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="OTA_", env_file=ENV_FILE, extra="ignore", hide_input_in_errors=True
+    )
 
     device_id: str = Field(pattern=r"^[a-z0-9_]{1,40}$")
     # SHA-256 hex digest of the device token. The plain token is never stored on the server.
@@ -72,7 +74,10 @@ class Settings(BaseSettings):
     @field_validator("web_trusted_proxies")
     @classmethod
     def _check_proxies(cls, value: str) -> str:
-        parse_networks(value)
+        try:
+            parse_networks(value)
+        except ValueError:
+            raise ValueError("must be a comma list of IP addresses or CIDR ranges") from None
         return value
 
     @property
@@ -82,7 +87,10 @@ class Settings(BaseSettings):
     @field_validator("web_allowed_clients")
     @classmethod
     def _check_clients(cls, value: str) -> str:
-        parse_clients(value)
+        try:
+            parse_clients(value)
+        except ValueError:
+            raise ValueError("must be a comma list of IP addresses") from None
         return value
 
     @property

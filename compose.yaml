@@ -73,13 +73,17 @@ services:
     mem_limit: ${OTA_POSTGRES_MEM:-256m}
     pids_limit: 128
 
-  # One-shot: creates the roles and the schema (admin URL), then exits. Reads .env.setup only.
+  # One-shot: creates the roles and the schema (admin URL), then exits. Its only env file is
+  # .env.setup. The two log values below come from .env.
   db-setup:
     build: ./server
     command: ["ota-db-setup"]
     env_file:
       - path: .env.setup
         required: false
+    environment:
+      OTA_LOG_LEVEL: ${OTA_LOG_LEVEL:-INFO}
+      OTA_LOG_FORMAT: ${OTA_LOG_FORMAT:-text}
     depends_on:
       postgres:
         condition: service_healthy
@@ -103,6 +107,8 @@ services:
         required: false
     environment:
       OTA_DEVICE_ID: ${OTA_DEVICE_ID:-kitchen}
+      OTA_LOG_LEVEL: ${OTA_LOG_LEVEL:-INFO}
+      OTA_LOG_FORMAT: ${OTA_LOG_FORMAT:-text}
     depends_on:
       db-setup:
         condition: service_completed_successfully
@@ -136,6 +142,9 @@ services:
     env_file:
       - path: .env
         required: false
+    environment:
+      OTA_LOG_LEVEL: ${OTA_LOG_LEVEL:-INFO}
+      OTA_LOG_FORMAT: ${OTA_LOG_FORMAT:-text}
     ports:
       - "${OTA_PORT:-8000}:8000"
     volumes:

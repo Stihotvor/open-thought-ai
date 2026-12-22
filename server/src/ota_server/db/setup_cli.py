@@ -6,10 +6,12 @@ Settings come from the environment only. Log lines never hold the admin URL or a
 
 import argparse
 import logging
+import sys
 from collections.abc import Callable, Sequence
 
 from ota_server.db.setup import SetupError, setup_instance
 from ota_server.db.setup_settings import SetupSettings
+from ota_server.logsetup import configure_logging, load_log_settings
 
 log = logging.getLogger(__name__)
 
@@ -32,7 +34,11 @@ def main(
     setup_fn: Callable[..., list[str]] = setup_instance,
     load: Callable[[], SetupSettings] = _load_settings,
 ) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    try:
+        configure_logging(load_log_settings(None))  # process environment only
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 1
     args = _parser().parse_args(argv)
     try:
         settings = load()

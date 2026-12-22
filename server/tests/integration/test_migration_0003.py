@@ -1,7 +1,6 @@
 """0003_admin_audit against a real Postgres: the app role can INSERT and SELECT only."""
 
 import pytest
-from pg_support import AppInstance
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import ProgrammingError
 
@@ -9,6 +8,8 @@ from ota_server.db.migrate import migrate
 from ota_server.db.names import schema_name
 from ota_server.db.settings import DbSettings
 from ota_server.web.auth_audit import AuditWriter
+
+from .pg_support import AppInstance
 
 
 def table_exists(engine: Engine, settings: DbSettings) -> bool:

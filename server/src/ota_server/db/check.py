@@ -29,7 +29,9 @@ class RevisionMismatchError(RuntimeError):
 
 
 class _UrlOnly(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="OTA_", env_file=ENV_FILE, extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="OTA_", env_file=ENV_FILE, extra="ignore", hide_input_in_errors=True
+    )
     database_url: SecretStr | None = None
 
 

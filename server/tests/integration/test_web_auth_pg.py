@@ -1,10 +1,11 @@
 """Admin login audit against a real Postgres. Skipped without OTA_TEST_DATABASE_URL."""
 
-from pg_support import AppInstance
 from sqlalchemy import text
 
 from ota_server.db.engine import connect
 from ota_server.web.auth_audit import AuditWriter
+
+from .pg_support import AppInstance
 
 EVENTS = ["login_ok", "login_failed", "lockout", "logout", "reauth_ok", "reauth_failed"]
 

@@ -29,15 +29,16 @@ from pathlib import Path
 from typing import Any
 
 from .audio import AudioError, wav_to_pcm
-from .config import model_env
+from .config import ENV_FILE, model_env
 from .endpoints import ConfigError, voice_roles
+from .logsetup import configure_logging, load_log_settings
 from .pipeline import LANGUAGE_NAMES, VoicePipeline
 from .pipeline import log as pipeline_log
 from .protocol import TurnError
 from .providers import ModelClient, make_http_client
 from .timing import TurnTiming, parse_line
 
-log = logging.getLogger(__name__)
+log = logging.getLogger("ota_server.latency_run")  # -m gives __main__
 
 RUN_FILE = "run.jsonl"
 NOT_DONE = {"rate_limited"}  # codes that --resume plays again
@@ -247,10 +248,14 @@ def parse_args(argv: Sequence[str] | None) -> RunConfig:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    # WARNING for the libraries (httpx logs URLs at INFO); progress lines from this module.
-    logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(levelname)s %(message)s")
-    log.setLevel(logging.INFO)
-    return asyncio.run(run_from_env(parse_args(argv)))
+    cfg = parse_args(argv)
+    try:
+        # WARNING for the libraries: httpx logs URLs at INFO.
+        configure_logging(load_log_settings(ENV_FILE), library_floor=logging.WARNING)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    return asyncio.run(run_from_env(cfg))
 
 
 if __name__ == "__main__":
