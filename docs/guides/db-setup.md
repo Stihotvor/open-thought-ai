@@ -66,7 +66,7 @@ Role names are cluster-wide. Use one DEVICE_ID per cluster. Two databases in one
 The retention job deletes conversations older than `retention_days`. See `docs/data-model.md` for the rules.
 - Use `--dry-run` to count the rows the job would delete. It deletes nothing.
 - A cron entry is optional. The server can run the job on its own.
-- After a long backlog, take `pg_dump -n ota_<id>` before the first run. The delete cannot be undone.
+- The first run starts 60 s after server start and has no batch limit: one run deletes the whole backlog. After a long backlog, take `pg_dump -n ota_<id>` before you start the server. The delete cannot be undone.
 
 ## Teardown
 The script has no `DROP`. Do these steps by hand, as an admin.
