@@ -20,7 +20,6 @@ from test_device_tools_e2e import (
     never,
     start_turn,
     tool_calls,
-    wait_for_calls,
 )
 from test_device_tools_e2e import new_session as new_tool_session
 
@@ -118,8 +117,8 @@ async def finish_listening(session: DeviceSession) -> None:
 async def barge_in(session: DeviceSession, socket: ListSocket, block: Block) -> float:
     """Abort turn 1 in its blocked step. Return the time from the abort to turn.start.
 
-    The hang limit in send() proves that the abort does not wait for the step. The checks
-    of block.returned only guard the test itself: the step is still blocked."""
+    The abort must not wait for the step: the hang limit in send() catches a blocked await,
+    and the last check of block.returned catches a decode that blocks the event loop."""
     await start_turn(session)
     await until(block.entered.is_set)
     assert not block.thread_released.is_set() and not block.returned.is_set()
@@ -220,10 +219,11 @@ def test_abort_while_a_device_tool_is_pending() -> None:
         endpoint = ToolEndpoint([TOOL, "text"], [("device__get_status", "{}")])
         session = new_tool_session(endpoint, socket)
         await start_turn(session)
-        await wait_for_calls(socket, 1)
+        await until(lambda: len(tool_calls(socket)) == 1)
         [call] = tool_calls(socket)
         assert (call["id"], call["name"]) == (1, "get_status")
         await abort_reply(session, socket)  # within 1 s, before the 2 s tool limit
+        assert not session.pending
         return socket
 
     socket = asyncio.run(scenario())
