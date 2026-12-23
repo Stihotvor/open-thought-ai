@@ -10,10 +10,19 @@ A press during a reply must stop the sound in 300 ms or less, counted from butto
 | Abort to `turn.start`, server in process | See the next table. It is not the 300 ms metric. | test |
 | Audio left in the DMA after a press | About 90 ms, plus at most one 20 ms chunk | calculated |
 | Button debounce | 20 to 30 ms after a clean release, plus contact bounce. This replaces the 30 to 40 ms estimate of 2026-11-16 in the [delivery plan](../delivery-plan.md). | calculated |
-| Press event to silence, echo mode, old firmware. Run it again. | 95 to 98 ms | board, 2026-11-16 |
+| Press event to silence, echo mode, old firmware | 95 to 98 ms | board, 2026-11-16 |
+| Press event to silence, echo mode, 9 valid of 10 barge-ins | Median 95 ms, range 91 to 116 ms | board, 2026-12-23 |
 | Release to silence, current firmware, real reply | No value yet | needs a device |
 | Finger down to silence | No value yet. Use a sound recorder also. | needs a device |
-| Press to `turn.start` over Wi-Fi | No value yet. Read the `press to turn.start` log line. | needs a device |
+| Press event to `turn.start` over Wi-Fi, echo mode, 10 barge-ins | Median 58 ms, range 42 to 474 ms | board, 2026-12-23 |
+
+### Board run of 2026-12-23
+
+A temporary firmware made the button events, because no person was at the board. It also ran without the display. The audio, link and timing code was the code of `main`.
+
+- The run discards one silence value of 11 ms (an audio gap) and does not repeat it.
+- The highest silence value is 116 ms. The calculated maximum is 110 ms. The cause of the 6 ms is not known.
+- The run has no debounce, no real button and no voice reply. The board procedure below is still necessary.
 
 ### Server values (test)
 
