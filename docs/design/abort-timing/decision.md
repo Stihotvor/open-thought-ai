@@ -48,6 +48,7 @@ Override points for G1:
 - `server/tests/test_abort_timing.py` (new). It reuses `fakes.py` and `fake_endpoint.py`.
   - One parametrised test for the blocked steps: STT call, chat call, TTS call, TTS decode. The endpoint handler blocks on an `asyncio.Event`. The decode blocks its thread on a `threading.Event`. The test releases it after `turn.start` and also in `finally`, because `asyncio.run` waits for the thread at exit.
   - Expected messages for turn 1: exactly one `reply.end` with reason `abort`, then directly `turn.start` with turn 2. After turn 2 is complete: 0 audio frames of turn 1 after its `reply.end`.
+  - After `abort` and before `listen.start`: the last message is that `reply.end`, and the saved reply task is done. So the test fails if the server ignores `abort`.
   - One test for an abort during audio, with the same checks. Turn 1 has audio longer than the 1.5 s start credit. The abort follows its first frame. Turn 2 has short audio, so it needs no new credit.
   - The same test without the `abort` message: `listen.start` alone also ends the reply with reason `abort`.
   - After `turn.start`, the abort-during-audio test sends a real `audio.credit` message. It wakes a leaked turn 1, so the check for old audio can fail.
@@ -58,7 +59,7 @@ Override points for G1:
   - One cycle: (1) press, (2) ask for a long answer, (3) press, (4) wait for the sound, (5) press briefly while sound is audible. Step 5 is the barge-in, and it starts the next turn. So the next cycle starts at step 2.
   - Do 10 barge-ins. Start at most one turn per 10 s, because the server allows 6 turns per minute (`OTA_TURNS_PER_MINUTE`).
   - Read `barge-in: press to silence N ms (+ debounce)` on the serial monitor. Pass: each N is 260 ms or less. A `still playing after 500 ms` line is a failure.
-  - Discard and repeat each N below 70 ms. The full DMA holds 90 ms, so a smaller N means that the press hit an audio gap. The firmware logs no gap warning after a barge-in. The value 70 ms is calculated. Confirm it on the board.
+  - Discard and repeat each N below 70 ms. The full DMA holds 90 ms, so a smaller N means that the press hit an audio gap. The firmware logs no gap warning after a barge-in. The value 70 ms is calculated: 90 ms minus one 20 ms chunk. Confirm it on the board.
   - An N near 260 ms does not prove 300 ms, because the event queue wait is not in N.
   - Optional: a sound recorder near the board gives the time from the click of the button.
 - `docs/protocol.md` (modify, section "Abort and barge-in"). The DMA is not flushed: about 90 ms still play. The metric counts from the release of the button. "Metric M5" becomes the M6 abort goal.
@@ -66,6 +67,7 @@ Override points for G1:
 
 ### Limits
 - The abort during a device tool wait has a test already: `test_abort_during_the_wait` in `test_device_tools_e2e.py`.
+- Abort during audio means an abort while turn 1 waits for credit. The tests do not cover an abort during the pacing sleep.
 - Each provider step blocks before its response starts. The tests do not cover an abort in the middle of a response body.
 - A fake endpoint closes at once. The tests do not show a provider that is slow to close, or a blocked WebSocket send.
 - If a test finds a product fault, stop and report it. Do not change product code without approval.
