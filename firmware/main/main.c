@@ -188,7 +188,8 @@ static void log_heap(void)
 }
 
 // docs/delivery-plan.md asks for button -> silence <= 300 ms. Logs the time from the
-// press event to the first silent DMA buffer. The 30-40 ms button debounce comes on top.
+// press event to the first silent DMA buffer. The button debounce comes on top: 20-30 ms
+// after a clean release, plus contact bounce (button.c).
 static int64_t s_press_at;
 
 static void log_barge_in(void *arg)
