@@ -188,8 +188,10 @@ static void log_heap(void)
 }
 
 // docs/delivery-plan.md asks for button -> silence <= 300 ms. Logs the time from the
-// press event to the first silent DMA buffer. The 30-40 ms button debounce comes on top.
-static int64_t s_press_at;
+// press event to the first silent DMA buffer. The button debounce comes on top: 20-30 ms
+// after a clean release, plus contact bounce (button.c).
+static int64_t s_press_at;       // the app task writes it, the timer callback also reads it
+static bool s_barge_in_pending;  // a barge-in waits for its turn.start (app task only)
 
 static void log_barge_in(void *arg)
 {
@@ -214,6 +216,16 @@ static void measure_barge_in(void)
     audio_watch_silence();
     esp_timer_stop(timer);  // a second press inside 500 ms restarts the measurement
     esp_timer_start_once(timer, 500 * 1000);
+}
+
+// Logs the time from the press event to turn.start. Silent for a turn that no barge-in started.
+static void log_barge_in_turn(void)
+{
+    if (s_barge_in_pending) {
+        s_barge_in_pending = false;
+        ESP_LOGI(TAG, "barge-in: press to turn.start %d ms (+ debounce)",
+                 (int)((esp_timer_get_time() - s_press_at) / 1000));
+    }
 }
 
 // The turn ends without a reply: back to idle with the local sound of its error code
@@ -245,6 +257,7 @@ static app_state_t on_press(app_state_t state)
             s_turn = -1;  // the answer is a new turn: the server ends the wait at listen.start
             // fall through
         case STATE_IDLE:
+            s_barge_in_pending = false;  // a cancelled barge-in must not time this turn
             link_send_listen_start();
             return enter(STATE_LISTENING);
         case STATE_LISTENING:
@@ -253,6 +266,7 @@ static app_state_t on_press(app_state_t state)
         case STATE_SPEAKING:
             // Barge-in: silence first, without a wait for the server, then a new turn.
             measure_barge_in();
+            s_barge_in_pending = true;
             player_flush();
             link_send_abort(s_turn);
             s_turn = -1;
@@ -310,6 +324,7 @@ static app_state_t on_link_event(app_state_t state, link_event_t event, int arg)
                 link_send_abort(arg);  // the press was cancelled: close the turn on the server
                 return state;
             }
+            log_barge_in_turn();
             s_turn = arg;
             player_begin(arg);
             s_stream_turn = arg;

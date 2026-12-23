@@ -40,9 +40,9 @@ One WebSocket connection between the device and the server.
 |---|---|---|---|
 | `hello` | D→S | `proto: 1`, `fw`, `device_id` | First message. Tools are **not** declared here (server has fixed device tool schemas). |
 | `hello` | S→D | `proto: 1`, `language`, `volume` | Session accepted. |
-| `listen.start` | D→S | — | Button pressed. Server replies `turn.start`. |
+| `listen.start` | D→S | — | The user pressed and released the button to start to speak. Server replies `turn.start`. |
 | `turn.start` | S→D | `turn` | New turn id. Device then streams audio frames with this id. |
-| `listen.stop` | D→S | `turn` | Button released. Max 30 s of audio per turn; server stops listening after that. |
+| `listen.stop` | D→S | `turn` | The user pressed and released the button again, or the speech reached the cap. Max 30 s of audio per turn; server stops listening after that. |
 | `transcript` | S→D | `turn`, `text` (truncated to 200 chars) | What the server heard. |
 | `state` | S→D | `turn`, `state`: `thinking`/`speaking`/`idle`/`confirm` | Drives the face. |
 | `reply.start` | S→D | `turn` | Audio follows. |

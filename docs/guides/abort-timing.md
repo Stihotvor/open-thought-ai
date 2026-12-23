@@ -13,7 +13,7 @@ A press during a reply must stop the sound in 300 ms or less, counted from butto
 | Press event to silence, echo mode, old firmware. Run it again. | 95 to 98 ms | board, 2026-11-16 |
 | Release to silence, current firmware, real reply | No value yet | needs a device |
 | Finger down to silence | No value yet. Use a sound recorder also. | needs a device |
-| Press to `turn.start` over Wi-Fi | No value yet. The current logs cannot give it. A new firmware log line is necessary. | needs a device |
+| Press to `turn.start` over Wi-Fi | No value yet. Read the `press to turn.start` log line. | needs a device |
 
 ### Server values (test)
 
@@ -66,15 +66,18 @@ Step 5 is the barge-in. It also starts the next turn. Start the next cycle at st
 
 Do 10 barge-ins. Start at most one turn per 10 s.
 
-After each barge-in, read this line on the serial monitor:
+After each barge-in, read these lines on the serial monitor. Their order can change:
 
 ```
 barge-in: press to silence N ms (+ debounce)
+barge-in: press to turn.start T ms (+ debounce)
 ```
 
 - Pass: each N is 260 ms or less.
 - A `still playing after 500 ms` line is a failure.
 - Discard and repeat each N below 70 ms. The full DMA holds 90 ms, so the press hit an audio gap. The firmware logs no gap warning after a barge-in. Confirm the 70 ms on the board.
 - An N near 260 ms does not prove 300 ms, because N does not include the event queue wait.
+- T has no limit. Record the median and the maximum in the first table. T includes the Wi-Fi time in both directions and the server time. Like N, it does not include the event queue wait of the press.
+- No T line: `turn.start` did not come, or you pressed the button again before it came.
 
 Optional: put a sound recorder near the board. It gives the time from the click of the button.
