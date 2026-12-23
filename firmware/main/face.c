@@ -6,6 +6,7 @@
 
 #include "board_pins.h"
 #include "driver/i2c_master.h"
+#include "esp_check.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_ssd1306.h"
@@ -16,11 +17,14 @@
 
 #define WIDTH 128
 #define HEIGHT 64
+#define PROBE_TIMEOUT_MS 50
 
 // SSD1306 memory layout: 8 pages of 8 pixel rows; one byte is one column of a page,
 // bit 0 at the top.
 static uint8_t s_frame[WIDTH * HEIGHT / 8];
+static i2c_master_bus_handle_t s_bus;
 static esp_lcd_panel_handle_t s_panel;
+static bool s_panel_on;  // false before the first draw and after a display error
 static SemaphoreHandle_t s_lock;  // faces are set from the app task and the setup web server
 
 static void pixel(int x, int y)
@@ -184,11 +188,30 @@ static void draw(face_t face)
     }
 }
 
-// A display error (a loose wire) is logged, not fatal: the device works without the OLED.
+static esp_err_t start_panel(void)
+{
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_reset(s_panel), "face", "reset");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_init(s_panel), "face", "init");
+    // This module lights a pixel for a 0 bit without inversion.
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_invert_color(s_panel, true), "face", "invert");
+    return esp_lcd_panel_disp_on_off(s_panel, true);
+}
+
+// A display error (a loose or missing display) is logged, not fatal: the device works
+// without the OLED. The next draw starts the display again. A display that loses power
+// between two draws gives no error: it stays dark until a draw fails or the device restarts.
 static void flush(void)
 {
-    esp_err_t err = esp_lcd_panel_draw_bitmap(s_panel, 0, 0, WIDTH, HEIGHT, s_frame);
-    if (err != ESP_OK) {
+    // The panel driver waits without a limit, so check with a limit that the display answers.
+    esp_err_t err = i2c_master_probe(s_bus, OLED_I2C_ADDR, PROBE_TIMEOUT_MS);
+    if (err == ESP_OK && !s_panel_on) {
+        err = start_panel();
+    }
+    if (err == ESP_OK) {
+        err = esp_lcd_panel_draw_bitmap(s_panel, 0, 0, WIDTH, HEIGHT, s_frame);
+    }
+    s_panel_on = err == ESP_OK;
+    if (!s_panel_on) {
         ESP_LOGW("face", "display update failed: %s", esp_err_to_name(err));
     }
 }
@@ -275,8 +298,7 @@ void face_init(void)
         .glitch_ignore_cnt = 7,
         .flags.enable_internal_pullup = true,
     };
-    i2c_master_bus_handle_t bus;
-    ESP_ERROR_CHECK(i2c_new_master_bus(&bus_config, &bus));
+    ESP_ERROR_CHECK(i2c_new_master_bus(&bus_config, &s_bus));
 
     const esp_lcd_panel_io_i2c_config_t io_config = {
         .dev_addr = OLED_I2C_ADDR,
@@ -287,7 +309,7 @@ void face_init(void)
         .lcd_param_bits = 8,
     };
     esp_lcd_panel_io_handle_t io;
-    ESP_ERROR_CHECK(esp_lcd_new_panel_io_i2c(bus, &io_config, &io));
+    ESP_ERROR_CHECK(esp_lcd_new_panel_io_i2c(s_bus, &io_config, &io));
 
     esp_lcd_panel_ssd1306_config_t ssd1306_config = {.height = HEIGHT};
     const esp_lcd_panel_dev_config_t panel_config = {
@@ -296,9 +318,4 @@ void face_init(void)
         .vendor_config = &ssd1306_config,
     };
     ESP_ERROR_CHECK(esp_lcd_new_panel_ssd1306(io, &panel_config, &s_panel));
-    ESP_ERROR_CHECK(esp_lcd_panel_reset(s_panel));
-    ESP_ERROR_CHECK(esp_lcd_panel_init(s_panel));
-    // This module lights a pixel for a 0 bit without inversion.
-    ESP_ERROR_CHECK(esp_lcd_panel_invert_color(s_panel, true));
-    ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(s_panel, true));
 }
