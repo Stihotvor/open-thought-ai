@@ -60,9 +60,9 @@ One WebSocket connection between the device and the server.
 Errors are never sent as audio, so they work even when TTS is down.
 
 ## Abort and barge-in
-1. Button press during `speaking` or `thinking`: the device **flushes its jitter buffer and I2S DMA at once** (does not wait for the server), sends `abort {turn}`, then starts a new `listen.start` (barge-in).
+1. Button press during `speaking` or `thinking`: the device **flushes its jitter buffer at once** (does not wait for the server). It does not flush the I2S DMA, so about 90 ms of audio still play. The device then sends `abort {turn}` and starts a new `listen.start` (barge-in).
 2. The server cancels in-flight STT, LLM, tool and TTS tasks and sends `reply.end {reason: abort}`.
-3. Metric M5 is measured on the device: button press → I2S silent ≤ 300 ms.
+3. The M6 abort goal is measured on the device: button release → I2S silent ≤ 300 ms.
 
 ## Confirm flow (risky tools)
 1. The LLM requests a tool flagged `confirm`. The **hub** (not the LLM) holds the call: tool name + exact args + turn id, single use. The hub holds one call per session. A second `confirm` call while a call is held gets `confirm_busy` and does not run.
