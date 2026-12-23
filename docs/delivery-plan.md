@@ -109,3 +109,4 @@ Manual tests of the owner:
 - 24 hour soak.
 - Reconnect test.
 - Server restart test.
+- Abort timing run ([guide](guides/abort-timing.md)).
