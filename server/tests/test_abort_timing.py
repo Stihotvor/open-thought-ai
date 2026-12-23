@@ -12,11 +12,21 @@ import httpx
 import pytest
 from fake_endpoint import Handler, make_client
 from fakes import ENV, SPEECH, Endpoint, ListSocket, tts_wav
-from test_device_tools_e2e import ends, start_turn
+from test_device_tools_e2e import (
+    TOOL,
+    DeviceSocket,
+    ToolEndpoint,
+    ends,
+    never,
+    start_turn,
+    tool_calls,
+    wait_for_calls,
+)
+from test_device_tools_e2e import new_session as new_tool_session
 
 from ota_server.audio import wav_to_pcm
 from ota_server.pipeline import VoicePipeline
-from ota_server.protocol import MAX_CREDIT
+from ota_server.protocol import AUDIO_CHUNK, MAX_CREDIT
 from ota_server.session import DeviceSession
 
 HANG_LIMIT_S = 1.0  # below every product timeout, so none of them can end a blocked step
@@ -106,7 +116,10 @@ async def finish_listening(session: DeviceSession) -> None:
 
 
 async def barge_in(session: DeviceSession, socket: ListSocket, block: Block) -> float:
-    """Abort turn 1 in its blocked step. Return the time from the abort to turn.start."""
+    """Abort turn 1 in its blocked step. Return the time from the abort to turn.start.
+
+    The hang limit in send() proves that the abort does not wait for the step. The checks
+    of block.returned only guard the test itself: the step is still blocked."""
     await start_turn(session)
     await until(block.entered.is_set)
     assert not block.thread_released.is_set() and not block.returned.is_set()
@@ -154,7 +167,8 @@ def test_abort_during_audio(with_abort: bool) -> None:
         endpoint = Endpoint(tts=tts_wav(2.0))  # longer than the credit of the turn
         session, socket = new_session(endpoint)
         await start_turn(session)
-        await until(lambda: any(isinstance(m, bytes) for m in socket))
+        await until(lambda: session.credit < AUDIO_CHUNK)  # turn 1 now waits for more credit
+        assert any(isinstance(m, bytes) for m in socket)
         if with_abort:
             await abort_reply(session, socket)
         await send(session, {"type": "listen.start"})
@@ -198,6 +212,22 @@ def test_abort_before_listen_stop() -> None:
     socket = asyncio.run(scenario())
     assert not ends(socket)
     assert socket[-1] == {"type": "turn.start", "turn": 2}
+
+
+def test_abort_while_a_device_tool_is_pending() -> None:
+    async def scenario() -> DeviceSocket:
+        socket = DeviceSocket(never)
+        endpoint = ToolEndpoint([TOOL, "text"], [("device__get_status", "{}")])
+        session = new_tool_session(endpoint, socket)
+        await start_turn(session)
+        await wait_for_calls(socket, 1)
+        [call] = tool_calls(socket)
+        assert (call["id"], call["name"]) == (1, "get_status")
+        await abort_reply(session, socket)  # within 1 s, before the 2 s tool limit
+        return socket
+
+    socket = asyncio.run(scenario())
+    assert ends(socket) == [{"type": "reply.end", "turn": 1, "reason": "abort"}]
 
 
 async def time_one_abort(step: str, monkeypatch: pytest.MonkeyPatch) -> float:

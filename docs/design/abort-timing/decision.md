@@ -66,7 +66,7 @@ Override points for G1:
 - `docs/guides/user-guide.md` and `docs/delivery-plan.md` (modify). Add the abort timing run to the manual tests of the owner, with a link to the guide.
 
 ### Limits
-- The abort during a device tool wait has a test already: `test_abort_during_the_wait` in `test_device_tools_e2e.py`.
+- The abort during a device tool wait has a test already: `test_abort_during_the_wait` in `test_device_tools_e2e.py`. QA added one with the 1 s hang limit.
 - Abort during audio means an abort while turn 1 waits for credit. The tests do not cover an abort during the pacing sleep.
 - Each provider step blocks before its response starts. The tests do not cover an abort in the middle of a response body.
 - A fake endpoint closes at once. The tests do not show a provider that is slow to close, or a blocked WebSocket send.

@@ -26,6 +26,8 @@ A press during a reply must stop the sound in 300 ms or less, counted from butto
 | TTS call | 0.14 ms | 0.64 ms |
 | TTS decode | 0.13 ms | 0.25 ms |
 
+The load of the machine changes these values. A second run on the same day, with other tests in parallel, gave a maximum of 4.32 ms.
+
 To measure again, run this from the repo root:
 
 ```bash
