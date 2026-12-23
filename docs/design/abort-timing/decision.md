@@ -22,7 +22,7 @@ Non-Goals:
 3. The step stays blocked until `turn.start` is there. The hang limit is 1 s, so no product timeout can end the step first.
 4. Turn 2 then runs to its end. This gives late audio of turn 1 the time to appear.
 5. A `perf` test repeats the abort 50 times per blocked step, prints the median and the maximum, and fails above 100 ms.
-6. The guide lists each number with one label: **test**, **calculated**, **board, 2026-11-16** or **needs a device**.
+6. The guide marks each other number as a target or setting. It lists each measured or derived time with one label: **test**, **calculated**, **board, 2026-11-16** or **needs a device**.
 
 ### Sources of the timing numbers
 | Number | Value | Source |
@@ -50,7 +50,7 @@ Override points for G1:
   - Expected messages for turn 1: exactly one `reply.end` with reason `abort`, then directly `turn.start` with turn 2. After turn 2 is complete: 0 audio frames of turn 1 after its `reply.end`.
   - One test for an abort during audio, with the same checks. Turn 1 has audio longer than the 1.5 s start credit. The abort follows its first frame. Turn 2 has short audio, so it needs no new credit.
   - The same test without the `abort` message: `listen.start` alone also ends the reply with reason `abort`.
-  - After `turn.start`, each test sends a real `audio.credit` message. It wakes a leaked turn 1, so the check for old audio can fail.
+  - After `turn.start`, the abort-during-audio test sends a real `audio.credit` message. It wakes a leaked turn 1, so the check for old audio can fail.
   - One test for an abort with an old turn id during an open reply: that reply goes on and ends with `done`.
   - One test for an abort before `listen.stop`: no `reply.end`, then `turn.start` with the next turn id.
   - One `perf` test for the four blocked steps. Each repeat uses a new session, a new pipeline and a new block. So no turn limit and no provider rate limit applies. The clock starts after the step reports that it is blocked. The step is released after `turn.start`, so no thread stays in the pool.
@@ -65,6 +65,7 @@ Override points for G1:
 - `docs/guides/user-guide.md` and `docs/delivery-plan.md` (modify). Add the abort timing run to the manual tests of the owner, with a link to the guide.
 
 ### Limits
+- The abort during a device tool wait has a test already: `test_abort_during_the_wait` in `test_device_tools_e2e.py`.
 - Each provider step blocks before its response starts. The tests do not cover an abort in the middle of a response body.
 - A fake endpoint closes at once. The tests do not show a provider that is slow to close, or a blocked WebSocket send.
 - If a test finds a product fault, stop and report it. Do not change product code without approval.
