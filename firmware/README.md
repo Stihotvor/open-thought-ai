@@ -26,6 +26,8 @@ make -C firmware/test
 
 ## Use
 - Boot: a short beep, then the log shows `mic level: rms N` once.
+- No display: the device works, and the log shows `display update failed`. The first setup
+  needs the display, because it shows the PIN and the access point password.
 - Not set up: the screen says "HOLD BUTTON 5 S". Hold the button for 5 s.
 - Setup: the screen shows a Wi-Fi QR code, the PIN, `192.168.4.1` and the access point
   password. Scan the code with the phone camera to join the access point. Open
