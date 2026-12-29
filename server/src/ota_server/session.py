@@ -32,7 +32,8 @@ from .protocol import (
     split_audio,
 )
 from .ratelimit import TokenBucket
-from .reply import History, Notify, ReplyChunk, ReplySource, no_notify
+from .recorder import TurnRecorder
+from .reply import History, Notify, PlayedTurn, ReplyChunk, ReplySource, no_notify
 
 log = logging.getLogger(__name__)
 
@@ -70,7 +71,9 @@ class DeviceSession:  # pylint: disable=too-many-instance-attributes  # one devi
         mcp_sources: Sequence[ToolSource] = (),
         language: str = "en",
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        recorder: TurnRecorder | None = None,
     ) -> None:
+        self.recorder = recorder  # saves the turns for the History page; None: no database
         # Chat memory of this connection only: what the device really played.
         self.history: deque[tuple[str, str]] = deque(maxlen=history_turns)
         self.turn_limit = turn_limit
@@ -162,14 +165,16 @@ class DeviceSession:  # pylint: disable=too-many-instance-attributes  # one devi
         queue: ReplyQueue = asyncio.Queue(maxsize=PREFETCH)
         producer = asyncio.create_task(self.produce(turn, pcm, history, queue, self.notifier(turn)))
         played: list[ReplyChunk] = []
+        reason = "abort"  # unless play() returns
         try:
-            if await self.play(turn, queue, played) == "done":
+            reason = await self.play(turn, queue, played)
+            if reason == "done":
                 await self.ask_confirm(turn)
         finally:
             # Also on cancel: a call held but never asked, or claimed but never answered.
             self.hub.gate.drop_if_held(turn)
             self.hub.gate.drop_if_claimed(turn)
-            self.remember(played)  # also after the cap, an error or an abort
+            self.remember(played, reason != "done")  # also after the cap, an error or an abort
             producer.cancel()  # cap, abort or error: stop the remaining TTS calls
             with contextlib.suppress(asyncio.CancelledError):
                 await producer
@@ -214,12 +219,15 @@ class DeviceSession:  # pylint: disable=too-many-instance-attributes  # one devi
         self.hub.gate.drop()
         await self.stop_timer()
 
-    def remember(self, played: list[ReplyChunk]) -> None:
+    def remember(self, played: list[ReplyChunk], truncated: bool = False) -> None:
         """Keep the question and the chunks the device played. A chunk cut by the cap, an
         abort or an error ends with "…", so "continue" goes on from there."""
         texts = [chunk.text for chunk in played if chunk.text]
         if texts:
-            self.history.append((played[0].question, " ".join(texts)))
+            question, reply = played[0].question, " ".join(texts)
+            self.history.append((question, reply))
+            if self.recorder is not None:
+                self.recorder.add(PlayedTurn(question, reply, truncated))
 
     def notifier(self, turn: int) -> Notify:
         """The source's Notify for this turn: it sends the transcript while the turn is open."""
@@ -333,6 +341,8 @@ class DeviceSession:  # pylint: disable=too-many-instance-attributes  # one devi
         self.pending.fail_all()
         await self.cancel_reply()
         await self.drop_confirm()
+        if self.recorder is not None:
+            await self.recorder.close()
 
     async def cancel_reply(self) -> None:
         task, self.reply_task = self.reply_task, None

@@ -9,6 +9,7 @@ from fastapi import FastAPI
 
 from .config import ENV_FILE, Settings, get_settings, model_env
 from .db.check import RevisionMismatchError, check_startup
+from .db.history_write import HistoryStore
 from .db.settings import DbSettings
 from .db.voice_settings import VoiceSettings, VoiceSettingsError, load_voice_settings
 from .endpoints import ConfigError, voice_roles
@@ -113,6 +114,8 @@ async def run_services(application: FastAPI) -> AsyncIterator[None]:
     application.state.token_holder = TokenHolder(
         await asyncio.to_thread(load_token_hash, db_settings, settings.device_token_sha256)
     )
+    if db_settings.database_url is not None:
+        application.state.history_store = HistoryStore(db_settings)
     async with AsyncExitStack() as stack:
         await stack.enter_async_context(retention_task(db_settings))
         application.state.reply_source = await start_reply_source(settings, voice, stack)

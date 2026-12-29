@@ -13,6 +13,7 @@ from .config import Settings, get_settings
 from .db.voice_settings import DEFAULT_VOICE_SETTINGS
 from .protocol import HELLO_TIMEOUT, PROTO_VERSION, Close, ProtocolError, parse_text
 from .ratelimit import TokenBucket
+from .recorder import TurnRecorder
 from .session import DeviceSession
 
 log = logging.getLogger(__name__)
@@ -89,6 +90,7 @@ async def device_endpoint(ws: WebSocket, settings: Settings = Depends(get_settin
     await slot.take(ws)
     reply_source = ws.app.state.reply_source  # set at startup in main.py
     voice = getattr(ws.app.state, "voice_settings", DEFAULT_VOICE_SETTINGS)  # the startup snapshot
+    store = getattr(ws.app.state, "history_store", None)  # absent without a database
     session = DeviceSession(
         ws,
         reply_source,
@@ -96,6 +98,7 @@ async def device_endpoint(ws: WebSocket, settings: Settings = Depends(get_settin
         history_turns=settings.history_turns,
         mcp_sources=ws.app.state.mcp_sources,  # shared by all sessions (main.py)
         language=voice.language,  # the same setting as the pipeline's (main.py)
+        recorder=None if store is None else TurnRecorder(store),
     )
     await ws.send_json(
         {
