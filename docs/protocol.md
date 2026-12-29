@@ -102,7 +102,7 @@ The args summary follows fixed rules, so an injected call cannot hide its args b
 | Cancelled | Cancelled. | Anulowano. | Скасовано. |
 
 ## Long replies ("continue")
-- TTS stops after 60 s of reply audio (a fixed cap): `reply.end {reason: cap}`.
+- TTS stops at the speech cap, the setting `speech_cap_s` (5 to 600 s of reply audio, default 60): `reply.end {reason: cap}`.
 - Reply audio streams per TTS chunk: the first sentence plays while the next one is synthesized.
 - A failure before `reply.start` sends `error {code}`. A failure after it sends `reply.end {reason: error}`, because audio already played.
 - The server keeps the unspoken text in memory for 5 min. History stores the spoken part and marks the turn `truncated`.

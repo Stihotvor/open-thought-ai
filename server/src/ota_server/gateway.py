@@ -11,7 +11,14 @@ from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 
 from .config import Settings, get_settings
 from .db.voice_settings import DEFAULT_VOICE_SETTINGS
-from .protocol import HELLO_TIMEOUT, PROTO_VERSION, Close, ProtocolError, parse_text
+from .protocol import (
+    BYTES_PER_SECOND,
+    HELLO_TIMEOUT,
+    PROTO_VERSION,
+    Close,
+    ProtocolError,
+    parse_text,
+)
 from .ratelimit import TokenBucket
 from .session import DeviceSession
 
@@ -96,6 +103,7 @@ async def device_endpoint(ws: WebSocket, settings: Settings = Depends(get_settin
         history_turns=settings.history_turns,
         mcp_sources=ws.app.state.mcp_sources,  # shared by all sessions (main.py)
         language=voice.language,  # the same setting as the pipeline's (main.py)
+        speech_cap=voice.speech_cap_s * BYTES_PER_SECOND,
     )
     await ws.send_json(
         {

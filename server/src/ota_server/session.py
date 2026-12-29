@@ -70,7 +70,9 @@ class DeviceSession:  # pylint: disable=too-many-instance-attributes  # one devi
         mcp_sources: Sequence[ToolSource] = (),
         language: str = "en",
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        speech_cap: int | None = None,
     ) -> None:
+        self.speech_cap = SPEECH_CAP if speech_cap is None else speech_cap  # bytes per reply
         # Chat memory of this connection only: what the device really played.
         self.history: deque[tuple[str, str]] = deque(maxlen=history_turns)
         self.turn_limit = turn_limit
@@ -269,7 +271,7 @@ class DeviceSession:  # pylint: disable=too-many-instance-attributes  # one devi
             if not speaking:
                 speaking = await self.start_speaking(turn)
                 clock = time.monotonic()
-            room = SPEECH_CAP - sent
+            room = self.speech_cap - sent
             played.append(replace(item, text=f"{item.text} …" if item.text else ""))  # cut
             try:
                 clock = await self.stream(turn, item.pcm[:room], sent, clock)

@@ -14,7 +14,9 @@ from .queries import CUT, PAGE_SIZE
 
 USED = "used"
 NOT_USED = "not used yet"
-USED_SETTINGS = frozenset({"language", "voice", "system_prompt", "volume", "retention_days"})
+USED_SETTINGS = frozenset(
+    {"language", "voice", "system_prompt", "volume", "retention_days", "speech_cap_s"}
+)
 ENV_FIELDS = ("pipeline",)
 DB_FIELDS = (
     "language",

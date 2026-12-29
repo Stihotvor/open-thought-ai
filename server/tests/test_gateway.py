@@ -6,6 +6,7 @@ import json
 import time
 from collections.abc import AsyncGenerator, Iterator
 from contextlib import ExitStack
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -293,10 +294,10 @@ def test_abort_while_thinking_ends_the_reply(client: DeviceClient) -> None:
     assert ws.receive_json() == {"type": "reply.end", "turn": turn, "reason": "abort"}
 
 
-def test_long_reply_ends_with_cap(client: DeviceClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(session_module, "SPEECH_CAP", AUDIO_CHUNK)  # 100 ms for a fast test
+def test_long_reply_ends_with_cap(client: DeviceClient) -> None:
+    client.app.state.voice_settings = replace(DEFAULT_VOICE_SETTINGS, speech_cap_s=1)
     ws = connect(client)
-    turn = speak(ws, 0.5)  # echo returns 500 ms
+    turn = speak(ws, 1.4)  # echo returns 1.4 s
     msgs: list[str] = []
     received = b""
     while True:
@@ -309,7 +310,7 @@ def test_long_reply_ends_with_cap(client: DeviceClient, monkeypatch: pytest.Monk
                 break
     assert msgs == ["state", "state", "reply.start", "reply.end"]
     assert json.loads(msg["text"]) == {"type": "reply.end", "turn": turn, "reason": "cap"}
-    assert len(received) == AUDIO_CHUNK  # cut exactly at the cap
+    assert len(received) == BYTES_PER_SECOND  # cut exactly at the cap
 
 
 def test_30_s_of_audio_starts_the_reply(client: DeviceClient) -> None:
@@ -374,10 +375,9 @@ def test_abort_while_speaking_closes_the_source(client: DeviceClient) -> None:
     assert closed.is_set()
 
 
-def test_chunks_stream_in_order_and_the_cap_stops_the_source(
-    client: DeviceClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(session_module, "SPEECH_CAP", 2 * AUDIO_CHUNK)
+def test_chunks_stream_in_order_and_the_cap_stops_the_source(client: DeviceClient) -> None:
+    client.app.state.voice_settings = replace(DEFAULT_VOICE_SETTINGS, speech_cap_s=1)
+    half = BYTES_PER_SECOND // 2
     made: list[int] = []
 
     async def chunks(
@@ -385,14 +385,14 @@ def test_chunks_stream_in_order_and_the_cap_stops_the_source(
     ) -> AsyncGenerator[ReplyChunk]:
         for n in range(1, 10):
             made.append(n)
-            yield ReplyChunk(bytes([n, 0]) * (AUDIO_CHUNK // 2))
+            yield ReplyChunk(bytes([n, 0]) * (half // 2))
 
     client.app.state.reply_source = chunks
     ws = connect(client)
     turn = speak(ws, 0.5)
     msgs, received = reply_messages(ws)
     assert msgs[-1] == {"type": "reply.end", "turn": turn, "reason": "cap"}
-    assert received == bytes([1, 0]) * (AUDIO_CHUNK // 2) + bytes([2, 0]) * (AUDIO_CHUNK // 2)
+    assert received == bytes([1, 0]) * (half // 2) + bytes([2, 0]) * (half // 2)
     # played, queued, one waiting to be queued, one being made: the prefetch is bounded
     assert len(made) <= 2 + session_module.PREFETCH + 2
 

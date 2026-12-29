@@ -104,9 +104,16 @@ def test_settings_view_holds_no_secret(monkeypatch: pytest.MonkeyPatch) -> None:
     assert prompt.value == "17 characters"
     assert prompt.source == "db"
     db_used = [i.name for i in view.items if i.source == "db" and i.status == "used"]
-    assert db_used == ["language", "voice", "system_prompt", "volume", "retention_days"]
+    assert db_used == [
+        "language",
+        "voice",
+        "system_prompt",
+        "volume",
+        "retention_days",
+        "speech_cap_s",
+    ]
     unused = [i.name for i in view.items if i.status == "not used yet"]
-    assert unused == ["memory_retention_days", "speech_cap_s"]
+    assert unused == ["memory_retention_days"]
     assert all(i.status == "used" for i in view.items if i.source == "env")
     assert "pipeline" in [i.name for i in view.items]
     assert {i.source for i in view.items} == {"env", "db"}
