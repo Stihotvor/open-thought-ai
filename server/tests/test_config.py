@@ -36,6 +36,14 @@ def test_voice_fields_are_gone() -> None:
         assert name not in Settings.model_fields
 
 
+def test_a_bad_time_zone_stops_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert load().timezone == "UTC"
+    for name in ("Europe/Nowhere", "../etc/passwd", ""):
+        monkeypatch.setenv("OTA_TIMEZONE", name)
+        with pytest.raises(ValueError, match="IANA time zone"):
+            load()
+
+
 def test_bad_trusted_proxy_stops_startup(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OTA_WEB_TRUSTED_PROXIES", "10.0.0.x")
     with pytest.raises(ValueError):

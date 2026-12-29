@@ -16,6 +16,7 @@ from ota_server.pipeline import SentenceFeed, TurnClock
 from ota_server.protocol import TurnError
 from ota_server.providers import ProviderError, TextDelta, ToolCallRequest, ToolCallsDone
 from ota_server.ratelimit import TurnBudget
+from ota_server.reply import ReplyChunk, ToolUse
 
 type Item = TextDelta | ToolCallsDone | Exception
 VOLUME = ToolCallsDone((ToolCallRequest("c1", "device__set_volume", '{"level": 30}'),))
@@ -50,6 +51,9 @@ class FakeTools:
     ) -> None:
         self.text, self.wait, self.ran = text, wait, cast(list[ToolCall], [])
         self.reply, self.question, self.confirmed = reply, question, cast(list[str], [])
+
+    def awaits_answer(self) -> bool:
+        return False
 
     async def confirmation(self, text: str) -> str | None:
         self.confirmed.append(text)
@@ -99,12 +103,32 @@ def test_three_tool_rounds_then_a_text_round(monkeypatch: pytest.MonkeyPatch) ->
     ]
 
 
-def test_tool_messages_stay_out_of_history_and_speech(monkeypatch: pytest.MonkeyPatch) -> None:
+def tool_chunks(monkeypatch: pytest.MonkeyPatch, chat: FakeChat, tools: FakeTools) -> ReplyChunk:
+    """The last reply chunk of a turn, after the turn."""
+    pipeline = pipeline_for(Endpoint())
+    monkeypatch.setattr(pipeline.client, "chat_turn", chat)
+
+    async def turn() -> list[ReplyChunk]:
+        return [c async for c in pipeline(SPEECH, (), tools=tools)]
+
+    return asyncio.run(turn())[-1]
+
+
+def test_tool_results_stay_out_of_history_and_speech(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Issue #145: History gets the call with a fixed result word, never the tool's own text."""
     endpoint = Endpoint()
     chat = FakeChat([VOLUME], [TextDelta("Done.")])
-    # The chunk texts are what the session keeps as History.
     assert tool_turn(monkeypatch, chat, FakeTools("SECRET-RESULT"), endpoint) == ["Done."]
     assert not [t for t in endpoint.spoken if "SECRET-RESULT" in t]
+    chat = FakeChat([VOLUME], [TextDelta("Done.")])
+    last = tool_chunks(monkeypatch, chat, FakeTools("SECRET-RESULT"))
+    assert list(last.tools) == [ToolUse("c1", "device__set_volume", '{"level": 30}', "ok")]
+
+
+def test_a_call_with_broken_arguments_stays_out_of_history(monkeypatch: pytest.MonkeyPatch) -> None:
+    broken = ToolCallsDone((ToolCallRequest("c1", "device__set_volume", '{"level": '),))
+    chat = FakeChat([broken], [TextDelta("Sorry.")])
+    assert not tool_chunks(monkeypatch, chat, FakeTools()).tools
 
 
 def test_text_before_tool_calls_is_spoken_first(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -122,7 +146,7 @@ def test_budget_is_extended_by_the_tool_wait(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(pipeline.client, "chat_turn", FakeChat([VOLUME], [TextDelta("Done.")]))
     tools = FakeTools(wait=lambda: now.__setitem__(0, now[0] + 1.0))
     feed = SentenceFeed()
-    asyncio.run(pipeline.read_chat([], budget, feed, TurnClock(1), tools))
+    asyncio.run(pipeline.read_chat([], budget, feed, TurnClock(1), tools, []))
     assert extended == [pytest.approx(1.0)]
 
 
@@ -193,7 +217,7 @@ def test_no_confirmation_is_a_normal_turn(monkeypatch: pytest.MonkeyPatch) -> No
 def rounds_feed(chat: FakeChat, tools: FakeTools) -> list[str]:
     pipeline, feed = pipeline_for(Endpoint()), ListFeed()
     pipeline.client.chat_turn = chat  # type: ignore[method-assign,assignment]
-    asyncio.run(tool_rounds(pipeline.client, [], TurnBudget(), feed, TurnClock(1), tools))
+    asyncio.run(tool_rounds(pipeline.client, [], TurnBudget(), feed, TurnClock(1), tools, []))
     return feed.items
 
 

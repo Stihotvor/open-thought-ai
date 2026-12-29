@@ -4,6 +4,9 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from datetime import datetime
+from functools import partial
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI
 
@@ -38,7 +41,7 @@ async def start_reply_source(
     """Echo, or the voice pipeline with its HTTP client. The stack closes the client."""
     if settings.pipeline != "voice":
         return echo
-    roles = voice_roles(model_env())
+    roles = voice_roles(model_env(), voice.language)
     http = await stack.enter_async_context(make_http_client())
     return VoicePipeline(
         ModelClient(roles, http),
@@ -46,6 +49,7 @@ async def start_reply_source(
         resolve_voice(settings, voice),
         voice.system_prompt,
         deadline_s=settings.turn_deadline_s,
+        now=partial(datetime.now, ZoneInfo(settings.timezone)),
     )
 
 

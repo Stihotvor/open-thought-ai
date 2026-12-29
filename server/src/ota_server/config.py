@@ -4,6 +4,7 @@ import os
 from functools import lru_cache
 from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_address, ip_network
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from dotenv import dotenv_values
 from pydantic import Field, field_validator
@@ -39,6 +40,8 @@ class Settings(BaseSettings):
     pipeline: Literal["echo", "voice"] = "echo"
     # Chat memory: the last N turns of one device connection, in memory only. 0 turns it off.
     history_turns: int = Field(default=15, ge=0, le=100)
+    # Local time for the assistant: an IANA name, for example Europe/Warsaw.
+    timezone: str = "UTC"
     # External MCP servers: path to a JSON list of servers (mcp/config.py). Empty means none.
     mcp_servers_file: str = ""
     # Hosts that skip the MCP SSRF check: comma-separated names or IPs (env OTA_MCP_ALLOWED_HOSTS).
@@ -70,6 +73,15 @@ class Settings(BaseSettings):
         return {"en": self.tts_voice_en, "pl": self.tts_voice_pl, "uk": self.tts_voice_uk}.get(
             language, ""
         )
+
+    @field_validator("timezone")
+    @classmethod
+    def _check_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (OSError, ValueError, KeyError):  # ZoneInfoNotFoundError is a KeyError
+            raise ValueError("must be an IANA time zone, for example Europe/Warsaw") from None
+        return value
 
     @field_validator("web_trusted_proxies")
     @classmethod

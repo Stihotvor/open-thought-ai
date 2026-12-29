@@ -78,6 +78,9 @@ class TurnTools:
         source, _, tool = held.name.partition(SEP)
         return confirm_text.question(self._hub.language, source, tool, held.args)
 
+    def awaits_answer(self) -> bool:
+        return self._hub.gate.claimed_by(self._ctx.turn)
+
     async def confirmation(self, text: str) -> str | None:
         """Answer a call claimed by this turn: run it once on a yes, else cancel (D6).
 

@@ -4,6 +4,8 @@ Environment:
 - OTA_MODEL_BASE_URL, OTA_MODEL_KEY: the default endpoint and its key.
 - OTA_<ROLE>_BASE_URL, OTA_<ROLE>_KEY, OTA_<ROLE>_MODEL, OTA_<ROLE>_RATE, OTA_<ROLE>_BURST
   for ROLE in CHAT, STT, TTS, EMBEDDINGS. A role without a model is not used.
+- OTA_TTS_MODEL_EN, OTA_TTS_MODEL_PL, OTA_TTS_MODEL_UK: the TTS model of one language, in place
+  of OTA_TTS_MODEL. A Piper voice is a model of its own, so the voice name is not enough.
 - OTA_ALLOW_INSECURE_MODEL_ENDPOINT=1 allows http:// to a private LAN IP (logs a warning).
 
 Key rules (docs/security.md): a role with its own base URL needs its own key. A key is only
@@ -14,7 +16,7 @@ import ipaddress
 import logging
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from urllib.parse import urlsplit
 
 log = logging.getLogger(__name__)
@@ -151,11 +153,13 @@ def load_roles(env: Mapping[str, str]) -> dict[str, RoleConfig]:
     return roles
 
 
-def voice_roles(env: Mapping[str, str]) -> dict[str, RoleConfig]:
-    """Check that the voice pipeline may start, and return its model roles.
+def voice_roles(env: Mapping[str, str], language: str) -> dict[str, RoleConfig]:
+    """Check that the voice pipeline may start, and return its model roles for the language.
     Raises ConfigError when a role is missing."""
     roles = load_roles(env)
     missing = [role for role in VOICE_ROLES if role not in roles]
     if missing:
         raise ConfigError(f"the voice pipeline needs these roles: {', '.join(missing)}")
+    if model := env.get(f"OTA_TTS_MODEL_{language.upper()}"):
+        roles[TTS] = replace(roles[TTS], model=model)
     return roles

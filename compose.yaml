@@ -24,10 +24,9 @@
 #   Systran/faster-whisper-small is the STT model. speaches 0.8.3 has no preload setting, so
 #   the one-shot service speaches-models installs the four models through the API (verified
 #   2026-12-17: install, then TTS and STT for EN, PL and UK).
-# - llm: llama.cpp server-b11146 (published 2026-09-23). It is 993 commits after the Nanbeige4.2
-#   merge commit b77d646 (2026-07-27) (verified 2026-12-16 via the GitHub API). The default model
-#   is Qwen/Qwen3-1.7B-GGUF:Q8_0 (about 1.8 GB). Verified 2026-12-17: it loads and calls tools in EN, PL and UK.
-#   See decision.md D7 "T10 findings".
+# - llm: llama.cpp server-b13326. The default model is unsloth/Qwen3.5-4B-GGUF:Q4_K_M (about
+#   2.7 GB). Checked 2026-12-29 on a cloud CPU with this memory limit: it uses about 3300 of the
+#   3584 MB and calls tools in EN, PL and UK. The six other small models tried did worse (issue #148).
 # - OPEN for the owner at the first `docker compose up`: speaches and llm may refuse to start with
 #   read_only. Then report it; the exception is recorded in decision.md, not hidden.
 name: open-thought-ai
@@ -224,15 +223,26 @@ services:
       - "--port"
       - "8080"
       - "-hf"
-      - "${OTA_LOCAL_CHAT_HF:-Qwen/Qwen3-1.7B-GGUF:Q8_0}"
+      - "${OTA_LOCAL_CHAT_HF:-unsloth/Qwen3.5-4B-GGUF:Q4_K_M}"
       - "--alias"
-      - "${OTA_CHAT_MODEL:-qwen3-1.7b}"
+      - "${OTA_CHAT_MODEL:-qwen3.5-4b}"
       - "-c"
       - "8192"
       - "--parallel"
       - "1"
       - "-t"
       - "3"
+      # Text only: the picture part of the model and the prompt cache in memory do not fit.
+      - "--no-mmproj"
+      - "--cache-ram"
+      - "0"
+      # Saved states of the model, about 60 MB each. The default of 32 ran out of memory after
+      # six turns.
+      - "--ctx-checkpoints"
+      - "3"
+      # Few random choices: fewer wrong words in Polish and Ukrainian.
+      - "--temp"
+      - "0.2"
       - "--jinja"
       - "--chat-template-kwargs"
       - '{"enable_thinking": false}'

@@ -224,7 +224,7 @@ def chat_sentences(
     feed = SentenceFeed()
 
     async def read() -> list[str]:
-        await pipeline.read_chat([], new_turn_budget(), feed, clock)
+        await pipeline.read_chat([], new_turn_budget(), feed, clock, None, [])
         return [chunk async for chunk in chunks(feed)]
 
     sentences = asyncio.run(read())

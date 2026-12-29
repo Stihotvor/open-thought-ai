@@ -270,7 +270,7 @@ def turn(self, *args, **kwargs):
     logging.getLogger("somelib").info("library-info-line")
     raise RuntimeError("x")
 
-ota_server.endpoints.voice_roles = lambda env: {}
+ota_server.endpoints.voice_roles = lambda env, language: {}
 ota_server.providers.ModelClient = lambda *args: None
 ota_server.pipeline.VoicePipeline.__call__ = turn
 ota_server.pipeline.VoicePipeline.__init__ = lambda self, *args: setattr(self, "turns", 1)

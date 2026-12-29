@@ -51,7 +51,7 @@ Run all commands from the repo root. The run reads `.env` from the current direc
    - Set `OTA_CHAT_*`, `OTA_STT_*`, and `OTA_TTS_*` as for the real server. See `.env.example`.
    - Voice mode needs all four roles. Without one, the run stops with `config error`.
    - The run uses one TTS voice from `OTA_TTS_VOICE`. Set the voice for each language on the command line (step 4). Variables on the command line win over `.env`.
-   - Piper on speaches can use a different TTS model id for each voice. In that case, also set `OTA_TTS_MODEL` on the command line.
+   - Piper on speaches can use a different TTS model id for each voice. In that case, also set `OTA_TTS_MODEL_<LANG>` (for example `OTA_TTS_MODEL_PL`) on the command line. It wins over `OTA_TTS_MODEL`.
 
 4. Run each language with `latency_run`. Use one output folder for all three languages.
 

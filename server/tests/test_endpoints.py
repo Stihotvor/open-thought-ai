@@ -1,7 +1,7 @@
 import pytest
 from model_env import ENDPOINTS as BASE
 
-from ota_server.endpoints import ConfigError, load_roles
+from ota_server.endpoints import ConfigError, load_roles, voice_roles
 
 
 def env(**extra: str) -> dict[str, str]:
@@ -106,3 +106,14 @@ def test_bad_key_characters_are_rejected(key: str) -> None:
 
 def test_key_not_in_repr() -> None:
     assert "default-key" not in repr(load_roles(BASE))
+
+
+def test_a_language_can_have_its_own_tts_model() -> None:
+    """Issue #144: a Piper voice is a model of its own."""
+    settings = env(OTA_TTS_MODEL_PL="polish-voice", OTA_TTS_MODEL_UK="")
+    models = {lang: voice_roles(settings, lang)["tts"].model for lang in ("en", "pl", "uk")}
+    assert models == {
+        "en": BASE["OTA_TTS_MODEL"],
+        "pl": "polish-voice",
+        "uk": BASE["OTA_TTS_MODEL"],
+    }

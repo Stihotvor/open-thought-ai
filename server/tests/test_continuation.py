@@ -72,6 +72,9 @@ class AskingTools:
     async def run(self, call: ToolCall) -> ToolOutcome:
         raise AssertionError(call)
 
+    def awaits_answer(self) -> bool:
+        return False
+
     async def confirmation(self, text: str) -> str | None:
         return None
 

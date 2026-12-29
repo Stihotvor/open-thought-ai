@@ -1,6 +1,9 @@
 import asyncio
+import json
 from collections.abc import AsyncIterator
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from fakes import SILENCE, SPEECH, Endpoint, pipeline_for, square
@@ -11,7 +14,7 @@ from ota_server.pipeline import TTS_CHUNK, VoicePipeline, system_prompt, tts_chu
 from ota_server.protocol import BYTES_PER_SECOND, TurnError
 from ota_server.providers import CALL_CAPS, MAX_TTS_TEXT, ProviderError
 from ota_server.ratelimit import TurnBudget
-from ota_server.reply import Notify, ReplyChunk, no_notify
+from ota_server.reply import Notify, PastTurn, ReplyChunk, ToolUse, no_notify
 
 
 async def drain(pipeline: VoicePipeline, pcm: bytes = SPEECH, notify: Notify = no_notify) -> bytes:
@@ -153,7 +156,7 @@ def test_chunks_carry_their_text_and_question() -> None:
 
 
 def test_history_goes_to_chat_in_order() -> None:
-    history = (("q1", "r1"), ("q2", "r2"))
+    history = (PastTurn("q1", "r1"), PastTurn("q2", "r2"))
     messages = pipeline_for(Endpoint()).messages("q3", history)
     assert messages[0]["role"] == "system"
     assert [m["content"] for m in messages[1:]] == ["q1", "r1", "q2", "r2", "q3"]
@@ -162,7 +165,7 @@ def test_history_goes_to_chat_in_order() -> None:
 
 def test_history_keeps_the_newest_turns_that_fit(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(pipeline_module, "MAX_HISTORY_CHARS", 10)
-    history = (("old", "aaaa"), ("new", "bbbb"))  # 7 characters each
+    history = (PastTurn("old", "aaaa"), PastTurn("new", "bbbb"))  # 7 characters each
     messages = pipeline_for(Endpoint()).messages("q", history)
     assert [m["content"] for m in messages[1:]] == ["new", "bbbb", "q"]
 
@@ -171,7 +174,7 @@ def test_the_chat_call_gets_the_history() -> None:
     endpoint = Endpoint()
 
     async def turn() -> None:
-        async for _ in pipeline_for(endpoint)(SPEECH, (("q1", "r1"),)):
+        async for _ in pipeline_for(endpoint)(SPEECH, (PastTurn("q1", "r1"),)):
             pass
 
     asyncio.run(turn())
@@ -287,3 +290,30 @@ def test_pipeline_receives_the_settings() -> None:
 def test_pipeline_without_extra_uses_the_plain_prompt() -> None:
     pipe = VoicePipeline(None, "pl", "x")  # type: ignore[arg-type]
     assert pipe.messages("hello", [])[0]["content"] == system_prompt("pl")
+
+
+def test_the_newest_question_carries_the_local_time() -> None:
+    now = datetime(2026, 12, 29, 17, 5, tzinfo=ZoneInfo("Europe/Warsaw"))
+    pipe = pipeline_for(Endpoint())
+    pipe.now = lambda: now
+    messages = pipe.messages("q2", (PastTurn("q1", "r1"),))
+    clock = "[Clock: 17:05 (05:05 PM), Tuesday, 29 December 2026, Europe/Warsaw]\n"
+    # Only there: a prompt that changes each minute would undo the prompt cache of the model.
+    assert [m["content"] for m in messages[1:]] == ["q1", "r1", clock + "q2"]
+
+
+def test_history_shows_the_tool_calls_of_a_turn() -> None:
+    used = ToolUse("c1", "device__set_volume", '{"level": 30}', "ok")
+    history = (PastTurn("volume 30", "Done.", (used,)),)
+    question, call, result, reply = pipeline_for(Endpoint()).messages("q", history)[1:-1]
+    assert question == {"role": "user", "content": "volume 30"}
+    function = {"name": "device__set_volume", "arguments": '{"level": 30}'}
+    assert call["tool_calls"] == [{"id": "c1", "type": "function", "function": function}]
+    assert result == {"role": "tool", "tool_call_id": "c1", "content": "ok"}
+    assert reply == {"role": "assistant", "content": "Done."}
+
+
+def test_tool_calls_count_toward_the_history_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pipeline_module, "MAX_HISTORY_CHARS", 10)
+    used = ToolUse("c1", "tool", json.dumps({"text": "long"}), "ok")
+    assert len(pipeline_for(Endpoint()).messages("q", (PastTurn("q1", "r1", (used,)),))) == 2
