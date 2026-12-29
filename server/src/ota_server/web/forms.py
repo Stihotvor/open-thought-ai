@@ -9,14 +9,14 @@ from dataclasses import dataclass, field
 
 from starlette.datastructures import FormData
 
-from ..db.voice_settings import LANGUAGES, MAX_PROMPT_CHARS
+from ..db.voice_settings import LANGUAGES, MAX_PROMPT_CHARS, SPEECH_CAP_RANGE
 
 MAX_VOICE_CHARS = 100
 INT_LIMITS: dict[str, tuple[int, int]] = {
     "volume": (0, 100),
     "retention_days": (1, 3650),
     "memory_retention_days": (1, 3650),
-    "speech_cap_s": (5, 600),
+    "speech_cap_s": SPEECH_CAP_RANGE,
 }
 COLUMN_ORDER = (
     "language",

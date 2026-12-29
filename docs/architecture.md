@@ -61,7 +61,7 @@ flowchart LR
 | `gateway` | WebSocket endpoint, auth, one session (a new connection replaces the old one), frame and time limits. |
 | `pipeline` | One turn: VAD → STT → agent (streamed) → per-sentence TTS → resample to 16 kHz → paced stream. Cancel on abort. |
 | `providers` | Thin OpenAI-client wrappers for STT, LLM, TTS, embeddings (base URL per role). TTS output is decoded and resampled to PCM 16 kHz s16le. A token bucket per endpoint limits the call rate. Each call has a timeout, and each turn has a hard deadline. A 429 gets a short backoff, then the turn ends with `rate_limited`. |
-| `agent` | Prompt, history, tool loop, 60 s speech cap, "continue". |
+| `agent` | Prompt, history, tool loop, speech cap (default 60 s), "continue". |
 | `mcp_hub` | MCP client sessions; fixed device tools + external tools, namespaced; enforces `confirm`, schema hash, SSRF checks, 4 calls/turn. |
 | `store` | Postgres repositories (history, settings, MCP servers, tools). Qdrant memory. |
 | `web` | FastAPI + Jinja + HTMX pages: status, settings, MCP servers, tools, history. |

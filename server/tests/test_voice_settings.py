@@ -76,12 +76,13 @@ def test_defaults_match_the_migration() -> None:
     assert d.voice == column_default("voice")
     assert d.system_prompt == column_default("system_prompt")
     assert d.volume == int(column_default("volume"))
+    assert d.speech_cap_s == int(column_default("speech_cap_s"))
     assert d.source == "default"
     assert d.updated_at is None
 
 
 def test_row_is_mapped(monkeypatch: pytest.MonkeyPatch) -> None:
-    fake(monkeypatch, ("pl", "x", "be kind", 30, NOW))
+    fake(monkeypatch, ("pl", "x", "be kind", 30, NOW, 90))
     result = load_voice_settings(db())
     assert (result.language, result.voice, result.system_prompt, result.volume) == (
         "pl",
@@ -89,12 +90,13 @@ def test_row_is_mapped(monkeypatch: pytest.MonkeyPatch) -> None:
         "be kind",
         30,
     )
+    assert result.speech_cap_s == 90
     assert result.source == "db"
     assert result.updated_at == NOW
 
 
 def test_no_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    queries = fake(monkeypatch, ("pl", "x", "", 30, NOW))
+    queries = fake(monkeypatch, ("pl", "x", "", 30, NOW, 60))
     assert load_voice_settings(db(None)) is DEFAULT_VOICE_SETTINGS
     assert queries == []
 
@@ -117,15 +119,22 @@ def test_database_error(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_invalid_value(monkeypatch: pytest.MonkeyPatch) -> None:
-    fake(monkeypatch, ("en", "", "", 101, NOW))
+    fake(monkeypatch, ("en", "", "", 101, NOW, 60))
     with pytest.raises(VoiceSettingsError, match="volume"):
+        load_voice_settings(db())
+
+
+@pytest.mark.parametrize("value", [4, 601, True, None])
+def test_invalid_speech_cap(monkeypatch: pytest.MonkeyPatch, value: Any) -> None:
+    fake(monkeypatch, ("en", "", "", 50, NOW, value))
+    with pytest.raises(VoiceSettingsError, match="speech_cap_s"):
         load_voice_settings(db())
 
 
 def test_prompt_too_long(monkeypatch: pytest.MonkeyPatch) -> None:
     prompt = "secretprompt" + "a" * 1989
     assert len(prompt) == 2001
-    fake(monkeypatch, ("en", "", prompt, 50, NOW))
+    fake(monkeypatch, ("en", "", prompt, 50, NOW, 60))
     with pytest.raises(VoiceSettingsError) as info:
         load_voice_settings(db())
     assert "system_prompt" in str(info.value)

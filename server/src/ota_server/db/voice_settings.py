@@ -1,4 +1,4 @@
-"""The four voice keys from the settings row, read once at startup.
+"""The voice keys from the settings row, read once at startup.
 
 Errors name the key or the exception class only, never a value.
 """
@@ -14,7 +14,8 @@ from ota_server.db.settings import DbSettings
 
 LANGUAGES = ("en", "pl", "uk")
 MAX_PROMPT_CHARS = 2000
-SELECT_SQL = "SELECT language, voice, system_prompt, volume, updated_at FROM settings"
+SPEECH_CAP_RANGE = (5, 600)  # seconds
+SELECT_SQL = "SELECT language, voice, system_prompt, volume, updated_at, speech_cap_s FROM settings"
 
 
 @dataclass(frozen=True)
@@ -25,6 +26,7 @@ class VoiceSettings:
     volume: int
     source: str = "default"  # "db" or "default"
     updated_at: datetime | None = None
+    speech_cap_s: int = 60  # a reply longer than this ends with reason "cap"
 
 
 # Equal to the column defaults of migration 0001.
@@ -41,7 +43,7 @@ def _check(key: str, ok: bool) -> None:
 
 
 def _from_row(row: Any) -> VoiceSettings:
-    language, voice, prompt, volume, updated_at = row
+    language, voice, prompt, volume, updated_at, speech_cap_s = row
     _check("language", isinstance(language, str) and language in LANGUAGES)
     _check("voice", isinstance(voice, str))
     _check("system_prompt", isinstance(prompt, str) and len(prompt) <= MAX_PROMPT_CHARS)
@@ -49,7 +51,14 @@ def _from_row(row: Any) -> VoiceSettings:
         "volume",
         isinstance(volume, int) and not isinstance(volume, bool) and 0 <= volume <= 100,
     )
-    return VoiceSettings(language, voice, prompt, volume, "db", updated_at)
+    low, high = SPEECH_CAP_RANGE
+    _check(
+        "speech_cap_s",
+        isinstance(speech_cap_s, int)
+        and not isinstance(speech_cap_s, bool)
+        and low <= speech_cap_s <= high,
+    )
+    return VoiceSettings(language, voice, prompt, volume, "db", updated_at, speech_cap_s)
 
 
 def _read_row(db_settings: DbSettings) -> Any:

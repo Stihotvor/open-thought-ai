@@ -2,6 +2,8 @@
 
 import re
 
+from ota_server.protocol import BYTES_PER_SECOND
+
 from .fake_device import Device
 from .fake_models import FakeModels
 from .stack import TOKEN, Stack
@@ -55,3 +57,16 @@ def test_a_new_device_token_replaces_the_old_one(server: Stack) -> None:
         with server.device(token) as device:
             assert device.ask().end["reason"] == "done"
         server.restart()
+
+
+def test_the_saved_speech_cap_ends_a_long_reply(server: Stack, models: FakeModels) -> None:
+    """Issue #135."""
+    with server.browser() as browser:
+        browser.login()
+        browser.submit("/settings", "/settings", speech_cap_s="5")
+    server.restart()
+    models.speech_seconds = 7
+    with server.device() as device:
+        reply = device.ask()
+    assert reply.end["reason"] == "cap"
+    assert len(reply.audio) == 5 * BYTES_PER_SECOND

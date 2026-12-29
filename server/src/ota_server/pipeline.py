@@ -4,7 +4,7 @@ Streaming, per sentence: a chat task cuts complete sentences (SENTENCE_END) out 
 chat stream while the turn goes on. Sentence 1 is a chunk alone, later sentences are
 merged up to TTS_CHUNK. Each chunk goes straight from chat to TTS to the device, so the
 first sound waits for sentence 1, not for the whole reply. The session closes the
-generator at the 60 s cap, which cancels the chat task and the remaining TTS calls.
+generator at the speech cap, which cancels the chat task and the remaining TTS calls.
 
 History: the session keeps what the device played and passes it in. The newest turns that
 fit in MAX_HISTORY_CHARS go to chat. "continue" works through it.

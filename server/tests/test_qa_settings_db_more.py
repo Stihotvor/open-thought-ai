@@ -128,7 +128,7 @@ def run_lifespan() -> None:
 
 
 def test_qa_001_row_reaches_the_hello_frame(monkeypatch: pytest.MonkeyPatch) -> None:
-    use_db(monkeypatch, ("pl", "x", "", 30, NOW))
+    use_db(monkeypatch, ("pl", "x", "", 30, NOW, 60))
     frame = hello()
     assert (frame["language"], frame["volume"]) == ("pl", 30)
 
@@ -155,7 +155,7 @@ def test_qa_002_row_reaches_the_pipeline(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def test_qa_003_confirm_texts_use_the_row_language(monkeypatch: pytest.MonkeyPatch) -> None:
-    use_db(monkeypatch, ("pl", "x", "", 30, NOW))
+    use_db(monkeypatch, ("pl", "x", "", 30, NOW, 60))
     seen: list[Any] = []
     real = session_module.DeviceSession
 
@@ -180,7 +180,7 @@ def test_qa_006_old_env_vars_are_ignored_with_a_row(monkeypatch: pytest.MonkeyPa
     monkeypatch.setenv("OTA_LANGUAGE", "de")
     monkeypatch.setenv("OTA_VOLUME", "90")
     monkeypatch.setenv("OTA_TTS_VOICE", "old")
-    use_db(monkeypatch, ("pl", "x", "", 30, NOW))
+    use_db(monkeypatch, ("pl", "x", "", 30, NOW, 60))
     frame = hello()
     assert (frame["language"], frame["volume"]) == ("pl", 30)
 
@@ -194,7 +194,7 @@ def test_qa_007_old_env_vars_are_ignored_without_database(monkeypatch: pytest.Mo
 
 
 def test_qa_008_row_change_needs_a_restart(monkeypatch: pytest.MonkeyPatch) -> None:
-    db = use_db(monkeypatch, ("pl", "x", "", 30, NOW))
+    db = use_db(monkeypatch, ("pl", "x", "", 30, NOW, 60))
     app = create_app()
     digest = hashlib.sha256(TOKEN.encode()).hexdigest()
     settings = Settings(device_id="test", device_token_sha256=digest)
@@ -206,7 +206,7 @@ def test_qa_008_row_change_needs_a_restart(monkeypatch: pytest.MonkeyPatch) -> N
             with c.websocket_connect("/v1/device", headers=AUTH) as ws:
                 ws.send_json({"type": "hello", "proto": 1, "fw": "test", "device_id": "test"})
                 volumes.append(ws.receive_json()["volume"])
-            db.row = ("pl", "x", "", 70, NOW)  # the owner edits the row after the first connect
+            db.row = ("pl", "x", "", 70, NOW, 60)  # the owner edits the row after the first connect
             gateway.slot = gateway.SessionSlot()
     assert volumes == [30, 30]
     assert len(db.queries) == 1  # read once at startup
@@ -215,9 +215,9 @@ def test_qa_008_row_change_needs_a_restart(monkeypatch: pytest.MonkeyPatch) -> N
 def test_qa_009_and_033_restart_applies_the_row_and_is_stable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    db = use_db(monkeypatch, ("pl", "x", "", 30, NOW))
+    db = use_db(monkeypatch, ("pl", "x", "", 30, NOW, 60))
     assert [hello()["volume"] for _ in range(3)] == [30, 30, 30]
-    db.row = ("pl", "x", "", 70, NOW)
+    db.row = ("pl", "x", "", 70, NOW, 60)
     assert hello()["volume"] == 70
     assert all(q.lstrip().upper().startswith("SELECT") for q in db.queries)
     assert len(db.queries) == 4
@@ -241,7 +241,7 @@ def test_qa_011_non_empty_prompt_is_appended() -> None:
 
 
 def test_qa_012_prompt_of_2000_characters_loads(monkeypatch: pytest.MonkeyPatch) -> None:
-    use_db(monkeypatch, ("en", "", "a" * 2000, 50, NOW))
+    use_db(monkeypatch, ("en", "", "a" * 2000, 50, NOW, 60))
     run_lifespan()
     assert load_voice_settings(
         DbSettings(device_id="d", database_url=SecretStr(DB_URL))
@@ -270,7 +270,7 @@ def test_qa_017_database_down_does_not_serve(monkeypatch: pytest.MonkeyPatch) ->
 def test_qa_018_log_has_no_prompt_text_or_url(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    use_db(monkeypatch, ("pl", "x", SECRET, 30, NOW))
+    use_db(monkeypatch, ("pl", "x", SECRET, 30, NOW, 60))
     caplog.set_level(logging.DEBUG)
     run_lifespan()
     lines = [r for r in caplog.records if "source=db" in r.getMessage()]
@@ -294,7 +294,7 @@ def test_qa_027_settings_page_needs_login(monkeypatch: pytest.MonkeyPatch, tmp_p
 
 
 def test_qa_034_only_selects_are_issued(monkeypatch: pytest.MonkeyPatch) -> None:
-    db = use_db(monkeypatch, ("pl", "x", "", 30, NOW))
+    db = use_db(monkeypatch, ("pl", "x", "", 30, NOW, 60))
     run_lifespan()
     assert db.queries and all(q.lstrip().upper().startswith("SELECT") for q in db.queries)
     assert "settings" in db.queries[0]
@@ -314,7 +314,7 @@ def test_qa_035_latency_tool_keeps_its_own_voice_env(monkeypatch: pytest.MonkeyP
     assert got[0].voice == "v1"
 
 
-def test_qa_036_speech_cap_and_memory_retention_are_not_read(
+def test_qa_036_memory_retention_is_not_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert {f.name for f in fields(VoiceSettings)} == {
@@ -324,8 +324,9 @@ def test_qa_036_speech_cap_and_memory_retention_are_not_read(
         "volume",
         "source",
         "updated_at",
+        "speech_cap_s",
     }
-    assert "speech_cap_s" not in vs.SELECT_SQL and "memory_retention_days" not in vs.SELECT_SQL
+    assert "memory_retention_days" not in vs.SELECT_SQL
     assert DEFAULT_VOICE_SETTINGS.source == "default"
 
 
