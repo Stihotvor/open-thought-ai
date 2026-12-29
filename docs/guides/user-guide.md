@@ -7,7 +7,7 @@ The steps use the local models: speech and chat run on your own host. No cloud a
 
 Some parts have tests, but nobody has run them live. You confirm them in the first manual test.
 - Model quality. The Qwen3 1.7B model (`Qwen/Qwen3-1.7B-GGUF:Q8_0`) loads and calls tools in English, Polish and Ukrainian (tested 2026-12-17). It uses about 1.6 GB of its 3.5 GB limit, so you may lower the limit. Answer quality in a real conversation is not judged.
-- Speaches. The model install, TTS and STT work for English, Polish and Ukrainian (tested 2026-12-17 on CPU). The listening quality of the Polish and Ukrainian voices is not judged. Speech to text with `faster-whisper-small` takes about 11 seconds for a 4 second clip with the default 1.5 CPU limit.
+- Speaches. The model install, TTS and STT work for English, Polish and Ukrainian (tested 2026-12-17 on CPU). The listening quality of the Polish and Ukrainian voices is not judged. Speech to text with `faster-whisper-small` runs in 8 bits, because 32-bit floats do not fit the 1536 MB limit. It takes about 4 seconds for a short question with the default 1.5 CPU limit (cloud machine, 2026-12-29). A slower host needs more.
 - The web flasher in a real browser. The tests read the vendored script and the page headers. They do not run Chrome or Edge.
 - The firmware on a board. The Docker build runs end to end and the `firmware` service installs `merged.bin`. Nobody has flashed a board.
 - Speed. A 3B model on a CPU is slow. We do not expect the 5 s goal for local chat.

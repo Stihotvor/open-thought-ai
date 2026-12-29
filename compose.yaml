@@ -169,6 +169,10 @@ services:
   speaches:
     image: ghcr.io/speaches-ai/speaches:0.8.3-cpu
     profiles: [local]
+    environment:
+      # Whisper in 8 bits. The default (32-bit floats on a CPU) needs about 1720 MB with one
+      # voice loaded, so the kernel kills the service at the 1536 MB limit (run of 2026-12-29).
+      WHISPER__COMPUTE_TYPE: int8
     volumes:
       # The whole Hugging Face directory: the downloader also writes its xet cache here.
       - speaches-cache:/home/ubuntu/.cache/huggingface
