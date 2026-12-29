@@ -101,9 +101,9 @@ async def device_endpoint(ws: WebSocket, settings: Settings = Depends(get_settin
         reply_source,
         turn_limit=slot.turn_limit(settings),
         history_turns=settings.history_turns,
+        speech_cap=voice.speech_cap_s * BYTES_PER_SECOND,
         mcp_sources=ws.app.state.mcp_sources,  # shared by all sessions (main.py)
         language=voice.language,  # the same setting as the pipeline's (main.py)
-        speech_cap=voice.speech_cap_s * BYTES_PER_SECOND,
     )
     await ws.send_json(
         {

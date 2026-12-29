@@ -67,15 +67,15 @@ class DeviceSession:  # pylint: disable=too-many-instance-attributes  # one devi
         reply_source: ReplySource = echo,
         turn_limit: TokenBucket | None = None,
         history_turns: int = 15,
+        speech_cap: int | None = None,
         mcp_sources: Sequence[ToolSource] = (),
         language: str = "en",
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-        speech_cap: int | None = None,
     ) -> None:
-        self.speech_cap = SPEECH_CAP if speech_cap is None else speech_cap  # bytes per reply
         # Chat memory of this connection only: what the device really played.
         self.history: deque[tuple[str, str]] = deque(maxlen=history_turns)
         self.turn_limit = turn_limit
+        self.speech_cap = SPEECH_CAP if speech_cap is None else speech_cap  # bytes per reply
         self.ws = ws
         self.reply_source = reply_source
         self.turn = 0
