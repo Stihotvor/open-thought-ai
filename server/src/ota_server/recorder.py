@@ -14,6 +14,7 @@ from .reply import PlayedTurn
 log = logging.getLogger(__name__)
 
 MAX_WAITING = 50  # turns that wait for a slow database; more are dropped
+PAUSE_S = 30 * 60.0  # after this silence the next turn starts a new conversation
 
 
 class Store(Protocol):
@@ -25,9 +26,11 @@ class Store(Protocol):
 
 
 class TurnRecorder:
-    """One conversation row per connection, made with its first turn."""
+    """Conversations of one connection: a new one starts with the first turn and with the
+    first turn after a pause, so the retention job never deletes recent turns with old ones."""
 
-    def __init__(self, store: Store) -> None:
+    def __init__(self, store: Store, pause_s: float = PAUSE_S) -> None:
+        self._pause_s = pause_s
         self._store = store
         self._conversation: UUID | None = None
         self._queue: asyncio.Queue[PlayedTurn | None] = asyncio.Queue()
@@ -48,16 +51,28 @@ class TurnRecorder:
             await self._task
 
     async def _run(self) -> None:
-        while (turn := await self._queue.get()) is not None:
+        while (turn := await self._next()) is not None:
             try:
                 self._conversation = await asyncio.to_thread(
                     self._store.add, self._conversation, turn
                 )
             except Exception as exc:  # pylint: disable=broad-exception-caught
                 log.error("history turn not saved (%s)", type(exc).__name__)
-        if self._conversation is None:
+        await self._end()
+
+    async def _next(self) -> PlayedTurn | None:
+        """The next turn, or None on close. A pause ends the open conversation."""
+        try:
+            return await asyncio.wait_for(self._queue.get(), self._pause_s)
+        except TimeoutError:
+            await self._end()
+            return await self._queue.get()
+
+    async def _end(self) -> None:
+        conversation, self._conversation = self._conversation, None
+        if conversation is None:
             return
         try:
-            await asyncio.to_thread(self._store.end, self._conversation)
+            await asyncio.to_thread(self._store.end, conversation)
         except Exception as exc:  # pylint: disable=broad-exception-caught
             log.error("history conversation not ended (%s)", type(exc).__name__)

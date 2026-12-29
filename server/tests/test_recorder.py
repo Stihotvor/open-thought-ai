@@ -75,3 +75,35 @@ def test_a_full_queue_drops_the_turn(caplog: pytest.LogCaptureFixture) -> None:
     record(store, *(str(n) for n in range(MAX_WAITING + 1)))
     assert len(store.saved) == MAX_WAITING
     assert "history turn dropped" in caplog.text
+
+
+def test_a_pause_ends_the_conversation_and_the_next_turn_starts_a_new_one() -> None:
+    store = FakeStore()
+
+    async def run() -> None:
+        recorder = TurnRecorder(store, pause_s=0.2)
+        recorder.add(played("a"))
+        recorder.add(played("b"))
+        while not store.ended:
+            await asyncio.sleep(0.01)
+        assert store.ended == [store.conversation]
+        recorder.add(played("c"))
+        await recorder.close()
+
+    asyncio.run(asyncio.wait_for(run(), 5))
+    assert store.saved == [(None, "a"), (store.conversation, "b"), (None, "c")]
+    assert len(store.ended) == 2
+
+
+def test_close_after_a_pause_ends_nothing_twice() -> None:
+    store = FakeStore()
+
+    async def run() -> None:
+        recorder = TurnRecorder(store, pause_s=0.05)
+        recorder.add(played("a"))
+        while not store.ended:
+            await asyncio.sleep(0.01)
+        await recorder.close()
+
+    asyncio.run(asyncio.wait_for(run(), 5))
+    assert store.ended == [store.conversation]

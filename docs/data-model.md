@@ -73,7 +73,7 @@ erDiagram
 ```
 
 ## Who writes history
-- One `conversation` row per device connection, made with its first turn. `ended_at` is set when the connection closes. It stays null after a crash.
+- A `conversation` row is made with the first turn of a device connection, and with the first turn after 30 minutes of silence. `ended_at` is set after those 30 minutes or when the connection closes. It stays null after a crash. The chat memory of the model does not change with it: it lasts for the connection.
 - One turn makes two `turn` rows: `user` (the transcript) and `assistant` (the part of the reply that the device got). `truncated` marks a reply that ended early: cap, abort or error.
 - A turn that failed before any audio is not stored. `tool_calls`, `provider_model` and `latency_ms` stay null for now.
 - The write runs in the background after the reply. A database error is logged and never breaks a turn.
