@@ -55,3 +55,12 @@ def test_a_new_device_token_replaces_the_old_one(server: Stack) -> None:
         with server.device(token) as device:
             assert device.ask().end["reason"] == "done"
         server.restart()
+
+
+def test_the_menu_links_every_page(server: Stack) -> None:
+    """Issue #136."""
+    with server.browser() as browser:
+        browser.login()
+        for page in PAGES:
+            menu = browser.client.get(page).text.split("</nav>")[0]
+            assert [link for link in PAGES if f'href="{link}"' not in menu] == [], page
