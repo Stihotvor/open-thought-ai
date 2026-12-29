@@ -130,7 +130,7 @@ def test_local_services_have_static_ips_and_profile() -> None:
 def test_speaches_installs_models_through_the_api() -> None:
     """speaches 0.8.3 ignores PRELOAD_MODELS, and its downloader writes next to the hub cache."""
     s = _services()
-    assert "environment" not in s["speaches"]
+    assert "PRELOAD_MODELS" not in s["speaches"]["environment"]
     assert "speaches-cache:/home/ubuntu/.cache/huggingface" in s["speaches"]["volumes"]
     models = s["speaches-models"]
     assert models["profiles"] == ["local"]
@@ -144,6 +144,11 @@ def test_speaches_installs_models_through_the_api() -> None:
     ):
         assert model in script
     assert f"http://{d.SPEACHES_IP}:8000/v1/models/" in script
+
+
+def test_whisper_runs_in_8_bits() -> None:
+    """With 32-bit floats and a voice loaded, speaches does not fit its memory limit."""
+    assert _services()["speaches"]["environment"]["WHISPER__COMPUTE_TYPE"] == "int8"
 
 
 def test_llm_context_is_capped() -> None:
