@@ -16,6 +16,15 @@ class ReplyChunk:
     question: str = ""
 
 
+@dataclass(frozen=True)
+class PlayedTurn:
+    """What the device heard of one turn. Truncated: the reply ended before its end."""
+
+    question: str
+    reply: str
+    truncated: bool
+
+
 # (question, played reply) pairs of earlier turns, oldest first.
 History = Sequence[tuple[str, str]]
 # Tells the device what it heard: the session sends it as the `transcript` message.

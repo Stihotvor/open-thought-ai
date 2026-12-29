@@ -72,6 +72,12 @@ erDiagram
     timestamptz seen_at }
 ```
 
+## Who writes history
+- One `conversation` row per device connection, made with its first turn. `ended_at` is set when the connection closes. It stays null after a crash.
+- One turn makes two `turn` rows: `user` (the transcript) and `assistant` (the part of the reply that the device got). `truncated` marks a reply that ended early: cap, abort or error.
+- A turn that failed before any audio is not stored. `tool_calls`, `provider_model` and `latency_ms` stay null for now.
+- The write runs in the background after the reply. A database error is logged and never breaks a turn.
+
 ## Constraints (first migration)
 - `uuid DEFAULT gen_random_uuid()`. `turn.id bigint GENERATED ALWAYS AS IDENTITY`.
 - All timestamps `NOT NULL DEFAULT now()` (except `ended_at`, `approved_at`).
@@ -98,7 +104,7 @@ erDiagram
   - Each batch is one transaction of at most 500 rows. It starts with a transaction-level advisory lock (`pg_try_advisory_xact_lock`). A busy lock ends the run with `busy`.
   - The batch picks rows with `FOR UPDATE SKIP LOCKED`. A row locked by another transaction is skipped. It goes in a later batch or run. So `ok` does not mean that no expired row is left.
   - Catch-up after downtime: the conversation phase has no batch limit. One run deletes the whole backlog in batches of at most 500. A run that ends `busy` or `failed` keeps its committed batches and leaves the rest for the next run.
-  - Error 23503 (foreign key violation) can occur only on the side that inserts a turn (READ COMMITTED): the insert waits for the delete of its conversation and then fails. The delete itself cannot raise it, because turns go by cascade. The future turn writer must handle this error.
+  - Error 23503 (foreign key violation) can occur only on the side that inserts a turn (READ COMMITTED): the insert waits for the delete of its conversation and then fails. The delete itself cannot raise it, because turns go by cascade. The turn writer handles this error: it stores the turn in a new conversation.
 - Audit phase: after the conversation phase, the job calls `purge_admin_audit` for `admin_audit`. The 30 day floor holds whatever the setting says. One run does at most 200 batches. `ota-retention --dry-run` counts the rows and deletes nothing.
 - Accepted risk: the app role can UPDATE `settings`, so a thief can lower `audit_retention_days` to 30 and call the function. Rows older than 30 days then go. Rows younger than 30 days stay. Each purge now leaves an `audit_purge` row and the job logs a warning when the days change, so the attack is no longer silent. Option (b2) in `docs/design/audit-retention/decision.md` removes this risk.
 - Qdrant purge (points with `created_at < now() - memory_retention_days`, payload index on `created_at`): **deferred**. The job does not touch Qdrant yet.
