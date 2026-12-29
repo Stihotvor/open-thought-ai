@@ -26,6 +26,10 @@ cd server && OTA_TEST_DATABASE_URL=postgresql+psycopg://postgres:test@127.0.0.1:
   uv run pytest tests/integration --no-cov
 ```
 
+`tests/integration/e2e` holds the end-to-end tests. They start the real server process on that
+Postgres and talk to it as a simulated device and as a browser. The speech and chat models are
+stand-ins, so the tests need no key and no board.
+
 Status: the server, the firmware and the web pages are built. The first manual test with a real device is next. Start with the [user guide](docs/guides/user-guide.md).
 
 ## Docs
