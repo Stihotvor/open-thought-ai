@@ -105,8 +105,9 @@ The args summary follows fixed rules, so an injected call cannot hide its args b
 - TTS stops after 60 s of reply audio (a fixed cap): `reply.end {reason: cap}`.
 - Reply audio streams per TTS chunk: the first sentence plays while the next one is synthesized.
 - A failure before `reply.start` sends `error {code}`. A failure after it sends `reply.end {reason: error}`, because audio already played.
-- The server keeps the unspoken text in memory for 5 min. History stores the spoken part and marks the turn `truncated`.
-- A transcript that matches the "continue" keyword list (EN continue, PL dalej, UK далі) plays the rest, without an LLM call.
+- The server keeps the unspoken text in memory for 5 min, from the start of the sentence group that the cap cut. A new question drops it. History stores the spoken part and marks the turn `truncated`.
+- A transcript that matches the "continue" keyword list (EN continue, PL dalej, UK далі) plays the rest, without an LLM call. The match follows the exact-match rule of the confirm flow. A long rest can hit the cap again; "continue" then goes on from there.
+- Without kept text (older than 5 min, the LLM had not finished the reply at the cap, or the reply asked for a yes), "continue" is a normal question, and the LLM goes on from the chat memory.
 
 ## Device tools
 Fixed on the server (the device cannot add tools): `set_volume {level 0..100}`, `set_face {face}`, `get_status {}`.

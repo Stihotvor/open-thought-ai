@@ -89,7 +89,12 @@ def cancelled(language: str) -> str:
     return _pick(CANCELLED, language)
 
 
+def normalize(text: str) -> str:
+    """Lowercase, without punctuation and spaces at both ends."""
+    return text.lower().strip(_STRIP)
+
+
 def is_yes(text: str, language: str) -> bool:
     """True only if the whole text, lowercased and end-stripped, is a yes word of ``language``."""
     words = YES_WORDS.get(language, frozenset())
-    return text.lower().strip(_STRIP) in words
+    return normalize(text) in words

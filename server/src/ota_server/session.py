@@ -280,6 +280,8 @@ class DeviceSession:  # pylint: disable=too-many-instance-attributes  # one devi
             sent += min(len(item.pcm), room)
             if len(item.pcm) > room:
                 reason = "cap"
+                if item.keep_rest is not None:
+                    item.keep_rest()
                 break
             played[-1] = item  # played in full
         if not speaking:

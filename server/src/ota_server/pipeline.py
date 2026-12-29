@@ -6,8 +6,11 @@ merged up to TTS_CHUNK. Each chunk goes straight from chat to TTS to the device,
 first sound waits for sentence 1, not for the whole reply. The session closes the
 generator at the 60 s cap, which cancels the chat task and the remaining TTS calls.
 
+Long replies: when the cap cuts a reply, the pipeline keeps the text from the cut chunk on.
+"continue" then speaks it with no chat (continuation.py).
+
 History: the session keeps what the device played and passes it in. The newest turns that
-fit in MAX_HISTORY_CHARS go to chat. "continue" works through it.
+fit in MAX_HISTORY_CHARS go to chat. Without kept text, "continue" works through it.
 
 VAD and transcript: `trim_speech` (vad.py) runs first, so silence or noise makes no
 provider call (`no_speech`), and STT gets only the speech span. `notify` gets the full
@@ -25,6 +28,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable
+from functools import partial
 from typing import Any
 
 # LANGUAGE_NAMES and system_prompt are re-exported: the prompt is in agent.py
@@ -33,6 +37,7 @@ from .agent import SENTENCE_END, confirmation_reply, read_chat
 from .agent import system_prompt as system_prompt
 from .audio import AudioError, normalize_peak, pcm_to_wav, wav_to_pcm
 from .config import Settings
+from .continuation import UnspokenText, is_continue
 from .db.voice_settings import VoiceSettings
 from .endpoints import TTS
 from .hub.types import ToolContext
@@ -230,6 +235,13 @@ class SentenceFeed:
             return self._ready.pop(0)
         return _merge(self._ready)
 
+    def unspoken(self) -> list[str] | None:
+        """The sentences not taken yet, or None when the chat has not ended well: the end of
+        the reply is then unknown."""
+        while not self._queue.empty():
+            self._take(self._queue.get_nowait())
+        return self._ready if self._ended and self._error is None else None
+
     def _take(self, item: str | Exception | None) -> None:
         if isinstance(item, Exception):
             self._ended, self._error = True, item
@@ -282,6 +294,7 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
         self.voice = voice
         self.extra = extra
         self.timer = timer
+        self.unspoken = UnspokenText()
         self.turns = 0  # the id of the latest turn in the turn.latency line
 
     def messages(self, text: str, history: History) -> list[dict[str, Any]]:
@@ -330,25 +343,33 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
         feed: SentenceFeed,
         budget: TurnBudget,
         clock: TurnClock,
+        tools: ToolContext | None = None,
     ) -> AsyncGenerator[ReplyChunk]:
         """Yield each chunk as audio, with its text for the session history. A chat error
         stops the reply after the sentences before it. The reply ends at MAX_CHUNKS chunks,
         within the TTS call cap. Only chunk 1 is timed (tts1)."""
-        reply = ""
+        taken: list[str] = []
+
+        def keep_from(index: int) -> None:
+            rest = feed.unspoken()
+            # A reply that asks for a yes is not kept: the cap drops the held call.
+            if rest is not None and (tools is None or tools.held_question() is None):
+                self.unspoken.keep([*taken[index:], *rest])
+
         for index in range(MAX_CHUNKS):
             chunk = await staged("chat", feed.next())
             if chunk is None:
                 break
-            reply = f"{reply} {chunk}".lstrip()
+            taken.append(chunk)
             stage = "tts1" if index == 0 else None
             pcm = await staged("tts", clock.timed(stage, self.synthesize(chunk, budget)))
             paused = budget.clock()
-            yield ReplyChunk(pcm, chunk, question)
+            yield ReplyChunk(pcm, chunk, question, partial(keep_from, index))
             # The session waits here while the device plays: that time is not TTS work.
             budget.extend(budget.clock() - paused)
         else:
             log.info("reply cut at %d chunks", MAX_CHUNKS)
-        if not reply:
+        if not taken:
             raise TurnError("llm_failed")
 
     async def __call__(
@@ -402,14 +423,22 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
         await notify(text)  # the full text: the session cuts it for the device
         feed = SentenceFeed()
         chat: asyncio.Task[None] | None = None
+        rest = self.unspoken.get() if is_continue(text, self.language) else ()
         # The chat task never waits for playback (the feed has no size limit), so the
         # turn deadline bounds only its own work.
-        if not await confirmation_reply(tools, text, feed):  # else no chat at all (D8)
+        if await confirmation_reply(tools, text, feed):  # no chat at all (D8)
+            pass
+        elif rest:
+            for sentence in rest:
+                feed.put(sentence)
+            feed.end()
+        else:
+            self.unspoken.drop()  # "continue" means the newest reply
             chat = asyncio.create_task(
                 self.read_chat(self.messages(text, history), budget, feed, clock, tools)
             )
         try:
-            async with contextlib.aclosing(self.speak(text, feed, budget, clock)) as audio:
+            async with contextlib.aclosing(self.speak(text, feed, budget, clock, tools)) as audio:
                 async for chunk in audio:
                     yield chunk
         finally:
