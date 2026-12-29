@@ -1,7 +1,7 @@
 """The contract between a device session and its reply source (echo or the voice pipeline)."""
 
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 from .hub.types import ToolContext
@@ -14,6 +14,9 @@ class ReplyChunk:
     pcm: bytes
     text: str = ""
     question: str = ""
+    # The session calls it when the speech cap cuts this chunk: the source then keeps the text
+    # from this chunk on, for "continue".
+    keep_rest: Callable[[], None] | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
