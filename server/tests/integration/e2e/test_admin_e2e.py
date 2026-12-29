@@ -25,6 +25,15 @@ def test_login_opens_every_page_and_logout_closes_them(server: Stack) -> None:
         assert browser.client.get("/").status_code == 303
 
 
+def test_the_menu_links_every_page(server: Stack) -> None:
+    """Issue #136."""
+    with server.browser() as browser:
+        browser.login()
+        for page in PAGES:
+            menu = browser.client.get(page).text.split("</nav>")[0]
+            assert [link for link in PAGES if f'href="{link}"' not in menu] == [], page
+
+
 def test_saved_settings_reach_the_device_after_a_restart(server: Stack, models: FakeModels) -> None:
     changes = {"language": "pl", "volume": "35", "voice": "ola", "system_prompt": "Be brief."}
     with server.browser() as browser:
