@@ -80,6 +80,10 @@ class ToolContext(Protocol):
         """Run one call through the chain; never raises."""
         ...
 
+    def awaits_answer(self) -> bool:
+        """True when this turn answers a held call: a short "yes" is enough speech."""
+        ...
+
     async def confirmation(self, text: str) -> str | None:
         """The reply to a confirmation turn, or None for a normal turn (confirm-flow D6)."""
         ...

@@ -158,7 +158,10 @@ def test_llm_context_is_capped() -> None:
     assert "--jinja" in cmd
     assert "--chat-template-kwargs" in cmd
     assert '{"enable_thinking": false}' in cmd
-    assert "${OTA_LOCAL_CHAT_HF:-Qwen/Qwen3-1.7B-GGUF:Q8_0}" in cmd
+    assert "${OTA_LOCAL_CHAT_HF:-unsloth/Qwen3.5-4B-GGUF:Q4_K_M}" in cmd
+    assert "--no-mmproj" in cmd  # the picture part of the model needs 700 MB more
+    assert cmd[cmd.index("--cache-ram") + 1] == "0"
+    assert cmd[cmd.index("--ctx-checkpoints") + 1] == "3"
     assert cmd[cmd.index("--alias") + 1] == "${OTA_CHAT_MODEL:-" + d.CHAT_MODEL + "}"
 
 

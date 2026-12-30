@@ -80,7 +80,7 @@ async def test_row_reaches_the_pipeline(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setenv("OTA_PIPELINE", "voice")
     get_settings.cache_clear()
     stub_loader(monkeypatch, ROW)
-    monkeypatch.setattr(main, "voice_roles", lambda _env: {})
+    monkeypatch.setattr(main, "voice_roles", lambda _env, _language: {})
     monkeypatch.setattr(main, "ModelClient", lambda roles, http: "client")
 
     @asynccontextmanager

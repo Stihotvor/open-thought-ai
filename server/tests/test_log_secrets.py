@@ -309,7 +309,7 @@ def test_latency_run_turn_failure(
     tmp_path: Path,
     debug: str,
 ) -> None:
-    monkeypatch.setattr(latency_run, "voice_roles", lambda _env: {})
+    monkeypatch.setattr(latency_run, "voice_roles", lambda _env, _language: {})
     monkeypatch.setattr(latency_run, "ModelClient", lambda *_a: None)
     monkeypatch.setattr(latency_run, "VoicePipeline", FailingPipeline)
     assert latency_run.main(latency_args(tmp_path)) == 0

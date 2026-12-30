@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 import pytest
 from fake_endpoint import make_client
-from fakes import ENV, SPEECH, Endpoint, ListSocket, sse, tts_wav
+from fakes import ENV, SPEECH, Endpoint, ListSocket, silence, sse, tone, tts_wav
 
 from ota_server.hub.types import ToolOutcome, ToolSpec
 from ota_server.pipeline import VoicePipeline
@@ -121,12 +121,12 @@ class Rig:
         )
         self.socket.session = self.session
 
-    async def turn(self) -> None:
+    async def turn(self, audio: bytes = SPEECH) -> None:
         """listen.start, the audio, listen.stop, the whole reply and any device answer."""
         session = self.session
         await session.handle_text({"type": "listen.start"})
         session.credit = MAX_CREDIT
-        session.audio.extend(SPEECH)
+        session.audio.extend(audio)
         await session.handle_text({"type": "listen.stop", "turn": session.turn})
         assert session.reply_task is not None
         await session.reply_task
@@ -173,6 +173,21 @@ def test_a_yes_runs_the_call_once(kind: str, language: str, word: str) -> None:
 
     assert asyncio.run(scenario()) == [1, 1]
     assert len(rig.endpoint.chats) == 2  # the confirmation turn made no chat call
+
+
+def test_a_short_yes_is_heard() -> None:
+    """Issue #146: "tak" has about 200 ms of speech, less than a normal question needs."""
+    rig = Rig("mcp", ["tak"], "pl")
+    word = silence(100) + tone(200) + silence(100)
+
+    async def scenario() -> None:
+        await rig.turn()
+        await rig.turn(word)
+        await rig.turn(word)  # no question is open now: too short
+
+    asyncio.run(scenario())
+    assert rig.calls() == 1
+    assert rig.socket.codes() == ["no_speech"]
 
 
 @pytest.mark.parametrize("kind", ["device", "mcp"])

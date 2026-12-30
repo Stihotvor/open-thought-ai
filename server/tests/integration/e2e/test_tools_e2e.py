@@ -92,3 +92,16 @@ def test_an_mcp_tool(mcp_server: Stack, models: FakeModels) -> None:
     with mcp_server.browser() as browser:
         browser.login()
         assert "echo" in browser.client.get("/tools").text
+
+
+def test_the_next_turn_shows_the_model_its_tool_call(server: Stack, models: FakeModels) -> None:
+    """Issue #145: without the call in the history, a model claims the work and calls nothing."""
+    models.replies.extend([ToolRequest("device__get_status", {}), "All good.", "Hi."])
+    with server.device() as device:
+        device.on_tool = lambda _name, _args: {"note": "PRIVATE"}
+        device.ask()
+        device.ask()
+    past = models.chats[2]["messages"][1:-1]
+    assert [m["role"] for m in past] == ["user", "assistant", "tool", "assistant"]
+    assert past[1]["tool_calls"][0]["function"]["name"] == "device__get_status"
+    assert past[2]["content"] == "ok"  # the tool's own text is for one turn only

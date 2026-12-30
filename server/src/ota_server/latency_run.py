@@ -226,7 +226,7 @@ async def run_from_env(cfg: RunConfig) -> int:
     """Build the pipeline from OTA_<ROLE>_* as the server does, and run."""
     env = model_env()
     try:
-        roles = voice_roles(env)
+        roles = voice_roles(env, cfg.lang)
     except ConfigError as exc:
         print(f"config error: {exc}", file=sys.stderr)
         return 2

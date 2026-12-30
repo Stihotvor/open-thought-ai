@@ -56,7 +56,7 @@ One WebSocket connection between the device and the server.
 | `error` | S→D | `turn`, `code` | Turn failed. Device plays a **local** sound per code (an unknown code plays a fallback sound) and goes idle. |
 
 ### Error codes
-`no_speech` (< 300 ms speech), `stt_failed`, `llm_failed` (chat call failed, not a 429), `rate_limited` (provider limit still hit after retries), `tts_failed`, `too_many_turns` (turn start refused: more than `OTA_TURNS_PER_MINUTE`, burst `OTA_TURN_BURST`; the current turn goes on), `tool_timeout`, `confirm_timeout`, `internal`.
+`no_speech` (< 300 ms speech, or < 120 ms in the answer to a `confirm.request`), `stt_failed`, `llm_failed` (chat call failed, not a 429), `rate_limited` (provider limit still hit after retries), `tts_failed`, `too_many_turns` (turn start refused: more than `OTA_TURNS_PER_MINUTE`, burst `OTA_TURN_BURST`; the current turn goes on), `tool_timeout`, `confirm_timeout`, `internal`.
 Errors are never sent as audio, so they work even when TTS is down.
 
 ## Abort and barge-in

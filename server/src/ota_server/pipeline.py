@@ -16,8 +16,9 @@ VAD and transcript: `trim_speech` (vad.py) runs first, so silence or noise makes
 provider call (`no_speech`), and STT gets only the speech span. `notify` gets the full
 transcript; the session sends it as the `transcript` message.
 
-Tools: with a ToolContext, chat runs the tool loop of agent.py. Tool messages never reach
-History. A confirmation turn speaks only the hub's reply, with no chat.
+Tools: with a ToolContext, chat runs the tool loop of agent.py. History keeps each call with
+a fixed result word, never the text that the tool returned. A confirmation turn speaks only
+the hub's reply, with no chat.
 
 Timing: each turn logs one info line `turn.latency ...` (timing.py) with its code, the
 time to the first audio chunk and the time of each stage. No text goes in the line, and a
@@ -27,13 +28,14 @@ timing error never breaks a turn.
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
+from datetime import datetime
 from functools import partial
 from typing import Any
 
 # LANGUAGE_NAMES and system_prompt are re-exported: the prompt is in agent.py
 from .agent import LANGUAGE_NAMES as LANGUAGE_NAMES
-from .agent import SENTENCE_END, confirmation_reply, read_chat
+from .agent import SENTENCE_END, confirmation_reply, past_tools, read_chat, time_note
 from .agent import system_prompt as system_prompt
 from .audio import AudioError, normalize_peak, pcm_to_wav, wav_to_pcm
 from .config import Settings
@@ -44,9 +46,9 @@ from .hub.types import ToolContext
 from .protocol import TurnError
 from .providers import CALL_CAPS, MAX_TTS_TEXT, ModelClient, ProviderError, new_turn_budget
 from .ratelimit import TURN_DEADLINE, CallCapExceeded, DeadlineExceeded, RateLimited, TurnBudget
-from .reply import History, Notify, ReplyChunk, no_notify
+from .reply import History, Notify, ReplyChunk, ToolUse, no_notify
 from .timing import StageTimer, format_line
-from .vad import trim_speech
+from .vad import MIN_ANSWER_MS, MIN_SPEECH_MS, trim_speech
 
 log = logging.getLogger(__name__)
 
@@ -100,11 +102,11 @@ def _merge(ready: list[str]) -> str:
     return chunk
 
 
-async def speech_only(pcm: bytes) -> bytes:
+async def speech_only(pcm: bytes, min_ms: int) -> bytes:
     """The speech span of a turn, in a thread like wav_to_pcm so audio pacing goes on.
     Raise TurnError("no_speech") for silence or noise, "internal" for malformed PCM."""
     try:
-        speech = await asyncio.to_thread(trim_speech, pcm)
+        speech = await asyncio.to_thread(trim_speech, pcm, min_ms)
     except ValueError:
         log.error("turn audio is not valid PCM")
         raise TurnError("internal") from None
@@ -287,7 +289,9 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
         *,
         timer: TimerFactory = StageTimer,
         deadline_s: float = TURN_DEADLINE,
+        now: Callable[[], datetime] | None = None,
     ) -> None:
+        self.now = now  # the local time for the chat model; None: it does not get the time
         self.deadline_s = deadline_s
         self.client = client
         self.language = language
@@ -299,21 +303,22 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
 
     def messages(self, text: str, history: History) -> list[dict[str, Any]]:
         """The chat input: system prompt, the newest remembered turns that fit in
-        MAX_HISTORY_CHARS, then the new question."""
+        MAX_HISTORY_CHARS, then the time and the new question."""
         past: list[dict[str, Any]] = []
         size = 0
-        for question, reply in reversed(history):
-            size += len(question) + len(reply)
+        for question, reply, used in reversed(history):
+            size += len(question) + len(reply) + sum(len(t.name + t.arguments) for t in used)
             if size > MAX_HISTORY_CHARS:
                 break
             past[:0] = [
                 {"role": "user", "content": question},
+                *past_tools(used),
                 {"role": "assistant", "content": reply},
             ]
         return [
             {"role": "system", "content": system_prompt(self.language, self.extra)},
             *past,
-            {"role": "user", "content": text},
+            {"role": "user", "content": (time_note(self.now()) if self.now else "") + text},
         ]
 
     async def synthesize(self, chunk: str, budget: TurnBudget) -> bytes:
@@ -332,10 +337,11 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
         budget: TurnBudget,
         feed: SentenceFeed,
         clock: TurnClock,
-        tools: ToolContext | None = None,
+        tools: ToolContext | None,
+        used: list[ToolUse],
     ) -> None:
         """The chat task: sentences go on feed while the turn speaks."""
-        await read_chat(self.client, messages, budget, feed, clock, tools)
+        await read_chat(self.client, messages, budget, feed, clock, tools, used)
 
     async def speak(
         self,
@@ -344,6 +350,7 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
         budget: TurnBudget,
         clock: TurnClock,
         tools: ToolContext | None = None,
+        used: Sequence[ToolUse] = (),
     ) -> AsyncGenerator[ReplyChunk]:
         """Yield each chunk as audio, with its text for the session history. A chat error
         stops the reply after the sentences before it. The reply ends at MAX_CHUNKS chunks,
@@ -364,7 +371,7 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
             stage = "tts1" if index == 0 else None
             pcm = await staged("tts", clock.timed(stage, self.synthesize(chunk, budget)))
             paused = budget.clock()
-            yield ReplyChunk(pcm, chunk, question, partial(keep_from, index))
+            yield ReplyChunk(pcm, chunk, question, used, partial(keep_from, index))
             # The session waits here while the device plays: that time is not TTS work.
             budget.extend(budget.clock() - paused)
         else:
@@ -409,7 +416,9 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
         clock: TurnClock,
         tools: ToolContext | None,
     ) -> AsyncGenerator[ReplyChunk]:
-        speech = await speech_only(pcm)  # before any provider call
+        answers = tools is not None and tools.awaits_answer()
+        # Before any provider call.
+        speech = await speech_only(pcm, MIN_ANSWER_MS if answers else MIN_SPEECH_MS)
         clock.mark("vad")
         budget = new_turn_budget(self.deadline_s)
         text = await staged(
@@ -422,6 +431,7 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
         clock.chat_started()
         await notify(text)  # the full text: the session cuts it for the device
         feed = SentenceFeed()
+        used: list[ToolUse] = []  # filled by the chat task, read by the session at the end
         chat: asyncio.Task[None] | None = None
         rest = self.unspoken.get() if is_continue(text, self.language) else ()
         # The chat task never waits for playback (the feed has no size limit), so the
@@ -435,10 +445,11 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
         else:
             self.unspoken.drop()  # "continue" means the newest reply
             chat = asyncio.create_task(
-                self.read_chat(self.messages(text, history), budget, feed, clock, tools)
+                self.read_chat(self.messages(text, history), budget, feed, clock, tools, used)
             )
         try:
-            async with contextlib.aclosing(self.speak(text, feed, budget, clock, tools)) as audio:
+            reply = self.speak(text, feed, budget, clock, tools, used)
+            async with contextlib.aclosing(reply) as audio:
                 async for chunk in audio:
                     yield chunk
         finally:

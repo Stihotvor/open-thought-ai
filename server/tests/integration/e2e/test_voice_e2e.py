@@ -19,7 +19,11 @@ def test_one_voice_turn(server: Stack, models: FakeModels) -> None:
     assert len(reply.audio) == len(models.tts_pcm())  # the server may raise the volume
     # The models got the device's own audio and words.
     assert LOUD * 100 in models.stt_audio[0]
-    assert models.chats[0]["messages"][-1] == {"role": "user", "content": DEFAULT_HEARD}
+    question = models.chats[0]["messages"][-1]
+    assert question["role"] == "user"
+    clock, _, words = question["content"].partition("\n")
+    assert clock.startswith("[Clock: ") and clock.endswith(", UTC]")
+    assert words == DEFAULT_HEARD
     assert models.spoken_text() == DEFAULT_REPLY
 
 
@@ -55,11 +59,13 @@ def test_chat_remembers_the_last_turn(server: Stack, models: FakeModels) -> None
     with server.device() as device:
         device.ask()
         device.ask()
+    question = models.chats[1]["messages"][-1]["content"]
     assert [m["content"] for m in models.chats[1]["messages"][1:]] == [
         "My cat is Luna.",
         "Nice name.",
-        "Who is my cat?",
+        question,
     ]
+    assert question.endswith("]\nWho is my cat?")
 
 
 def test_barge_in_stops_the_reply_and_starts_a_new_turn(server: Stack, models: FakeModels) -> None:

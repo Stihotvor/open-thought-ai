@@ -13,20 +13,20 @@ Status of the manual path: tested with speaches 0.8.3 on 2026-11-26: Piper TTS a
 The compose file starts speaches and the chat model for you. Use this path first. The manual steps below are for a separate speech host.
 Both services are in the profile `local`. `scripts/setup.sh` sets `COMPOSE_PROFILES=local`.
 - `speaches` serves STT and TTS on the fixed address `172.29.77.10`. The image tag is `0.8.3-cpu`.
-- `llm` runs llama.cpp on `172.29.77.11`. The image tag is `server-b11146`. The default model is `Qwen/Qwen3-1.7B-GGUF:Q8_0` (Qwen3 1.7B, Q8_0), with the alias `qwen3-1.7b`. The model file is about 1.8 GB. It needs less memory than the `llm` limit, so you may lower the limit. Nanbeige4.3-3B is the documented alternative: set `OTA_LOCAL_CHAT_HF=Nanbeige/Nanbeige4.3-3B-GGUF:Q4_K_M` and `OTA_CHAT_MODEL=nanbeige4.3-3b` in `.env`.
+- `llm` runs llama.cpp on `172.29.77.11`. The image tag is `server-b13326`. The default model is `unsloth/Qwen3.5-4B-GGUF:Q4_K_M`, with the alias `qwen3.5-4b`. The model file is about 2.7 GB and it uses about 3.3 GB of memory. For another model, see the cloud switch section of [user-guide.md](user-guide.md).
 - The server reaches both over plain `http`. `OTA_ALLOW_INSECURE_MODEL_ENDPOINT=1` allows this for a private IP.
 
 Model ids:
 - STT: `Systran/faster-whisper-small`.
 - TTS voices: `speaches-ai/piper-en_US-amy-medium`, `speaches-ai/piper-pl_PL-darkman-medium` and `speaches-ai/piper-uk_UA-ukrainian_tts-medium`. All three ids exist on Hugging Face.
 
-Verified on 2026-12-16 with the GitHub and Hugging Face APIs: the llama.cpp tag `server-b11146` exists and the Qwen3 GGUF repo holds one file, `Qwen3-1.7B-Q8_0.gguf`. Other Polish voices: `gosia-medium`, `mc_speech-medium`, `mls_6892-low`. Other Ukrainian voice: `lada-x_low`.
+Other Polish voices: `gosia-medium`, `mc_speech-medium`, `mls_6892-low`. Other Ukrainian voice: `lada-x_low`.
 
-Verified live on 2026-12-17: the Qwen3 1.7B model loads on the pinned llama.cpp tag and calls tools in English, Polish and Ukrainian. The `speaches-models` service installs the four speech models. Wait until it exits before the first voice turn. If the chat model does not load, set `OTA_LOCAL_CHAT_HF` in `.env` to another GGUF repo.
+The `speaches-models` service installs the four speech models. Wait until it exits before the first voice turn. If the chat model does not load, set `OTA_LOCAL_CHAT_HF` in `.env` to another GGUF repo.
 
 Settings for the voice path:
-- `OTA_TURN_DEADLINE_S` is the time limit of one turn in seconds. The default is 8. Setup writes 30 for CPU models.
-- `OTA_TTS_VOICE_EN`, `OTA_TTS_VOICE_PL` and `OTA_TTS_VOICE_UK` name the Piper voice for each language, for example `amy`. The server uses them only when the `voice` setting is empty. A set `voice` wins.
+- `OTA_TURN_DEADLINE_S` is the time limit of one turn in seconds. The default is 8. Setup writes 60 for CPU models.
+- `OTA_TTS_VOICE_EN`, `OTA_TTS_VOICE_PL` and `OTA_TTS_VOICE_UK` name the Piper voice for each language, for example `amy`. With Piper on speaches, set the voice model instead: `OTA_TTS_MODEL_EN`, `OTA_TTS_MODEL_PL` and `OTA_TTS_MODEL_UK`. The English model speaks with the English voice whatever the voice name is. The server uses the voice names only when the `voice` setting is empty. A set `voice` wins.
 - The earlier research found that the Ukrainian voice `ukrainian_tts-medium` misses phonemes. Try `lada-x_low` if STT fails on it.
 
 ### Resource budget

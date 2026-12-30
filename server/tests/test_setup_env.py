@@ -115,3 +115,16 @@ def test_force_replaces_symlink_and_old_mode(
     assert not (tmp_path / ".env").is_symlink()
     for name in NAMES:
         assert stat.S_IMODE((tmp_path / name).stat().st_mode) == 0o600
+
+
+def test_polish_and_ukrainian_get_their_own_voice(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _run(tmp_path, capsys)
+    assert "pl_PL" in _value(tmp_path / ".env", "OTA_TTS_MODEL_PL")
+    assert "uk_UA" in _value(tmp_path / ".env", "OTA_TTS_MODEL_UK")
+
+
+def test_the_time_zone_of_the_host(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _run(tmp_path, capsys, "--timezone", "Europe/Kyiv")
+    assert _value(tmp_path / ".env", "OTA_TIMEZONE") == "Europe/Kyiv"

@@ -14,7 +14,15 @@ from ota_server.hub.hub import McpHub
 from ota_server.hub.pending import DeviceResult, PendingCalls, PendingClosed
 from ota_server.hub.types import ToolCall, ToolContext, ToolOutcome, ToolSpec
 from ota_server.protocol import AUDIO_CHUNK, MAX_CREDIT, MAX_LEAD_SECONDS, TRANSCRIPT_MAX_CHARS
-from ota_server.reply import History, Notify, ReplyChunk, ReplySource, no_notify
+from ota_server.reply import (
+    History,
+    Notify,
+    PastTurn,
+    ReplyChunk,
+    ReplySource,
+    ToolUse,
+    no_notify,
+)
 from ota_server.session import CreditStalled, DeviceSession, echo
 
 
@@ -125,26 +133,26 @@ def spoken_reply(texts: list[str], **session_args: Any) -> DeviceSession:
 
 def test_a_played_reply_is_remembered() -> None:
     session = spoken_reply(["One.", "Two."])
-    assert list(session.history) == [("question", "One. Two.")]
+    assert list(session.history) == [PastTurn("question", "One. Two.")]
 
 
 def test_a_chunk_cut_by_the_cap_is_marked(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(session_module, "SPEECH_CAP", AUDIO_CHUNK + 1)
     session = spoken_reply(["One.", "Two.", "Three."])
-    assert list(session.history) == [("question", "One. Two. …")]
+    assert list(session.history) == [PastTurn("question", "One. Two. …")]
 
 
 def test_a_cut_first_chunk_keeps_the_question(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(session_module, "SPEECH_CAP", AUDIO_CHUNK // 2)
     session = spoken_reply(["A long story."])
-    assert list(session.history) == [("question", "A long story. …")]
+    assert list(session.history) == [PastTurn("question", "A long story. …")]
 
 
 def test_history_turns_is_a_sliding_window() -> None:
     session = spoken_reply(["a."], history_turns=2)
     session.remember([ReplyChunk(b"", "b.", "q2")])
     session.remember([ReplyChunk(b"", "c.", "q3")])
-    assert list(session.history) == [("q2", "b."), ("q3", "c.")]
+    assert list(session.history) == [PastTurn("q2", "b."), PastTurn("q3", "c.")]
 
 
 def test_an_aborted_reply_keeps_only_the_played_chunks() -> None:
@@ -164,7 +172,14 @@ def test_an_aborted_reply_keeps_only_the_played_chunks() -> None:
         await session.cancel_reply()
         return session
 
-    assert list(asyncio.run(scenario()).history) == [("question", "One. Long. …")]
+    assert list(asyncio.run(scenario()).history) == [PastTurn("question", "One. Long. …")]
+
+
+def test_history_keeps_the_tool_calls_of_the_turn() -> None:
+    used = [ToolUse("c1", "device__set_face", "{}", "ok")]
+    session = spoken_reply(["a."])
+    session.remember([ReplyChunk(b"", "One.", "q", used), ReplyChunk(b"", "Two.", "q", used)])
+    assert session.history[-1] == PastTurn("q", "One. Two.", tuple(used))
 
 
 def test_echo_turns_leave_no_history() -> None:

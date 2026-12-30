@@ -6,11 +6,11 @@ The steps use the local models: speech and chat run on your own host. No cloud a
 ## What is not verified
 
 Some parts have tests, but nobody has run them live. You confirm them in the first manual test.
-- Model quality. The Qwen3 1.7B model (`Qwen/Qwen3-1.7B-GGUF:Q8_0`) loads and calls tools in English, Polish and Ukrainian (tested 2026-12-17). It uses about 1.6 GB of its 3.5 GB limit, so you may lower the limit. Answer quality in a real conversation is not judged.
+- Model quality on your host. The Qwen3.5 4B model (`unsloth/Qwen3.5-4B-GGUF:Q4_K_M`) answered and called tools correctly in English, Polish and Ukrainian in a short test on a cloud CPU (2026-12-29). It uses about 3.3 GB of its 3.5 GB limit, so do not lower the limit. It is slow: the first sound came 7 to 27 seconds after the question. Turns with a tool and the first turn were the slowest. It sometimes sets a face that nobody asked for.
 - Speaches. The model install, TTS and STT work for English, Polish and Ukrainian (tested 2026-12-17 on CPU). The listening quality of the Polish and Ukrainian voices is not judged. Speech to text with `faster-whisper-small` runs in 8 bits, because 32-bit floats do not fit the 1536 MB limit. It takes about 4 seconds for a short question with the default 1.5 CPU limit (cloud machine, 2026-12-29). A slower host needs more.
 - The web flasher in a real browser. The tests read the vendored script and the page headers. They do not run Chrome or Edge.
 - The firmware on a board. The Docker build runs end to end and the `firmware` service installs `merged.bin`. Nobody has flashed a board.
-- Speed. A 3B model on a CPU is slow. We do not expect the 5 s goal for local chat.
+- Speed. A 4B model on a CPU is slow. We do not expect the 5 s goal for local chat.
 
 If one of these fails, report it. Do not work around it in silence.
 
@@ -121,8 +121,11 @@ Open Settings to change the language, voice, system prompt, volume, retention da
 The server reads these values once at startup. After a change, restart the server: `docker compose restart server`. The page shows "restart needed".
 The voice setting wins when it is set. When it is empty, the server picks a voice for the language from `OTA_TTS_VOICE_EN`, `OTA_TTS_VOICE_PL` and `OTA_TTS_VOICE_UK`.
 Set them in `.env` to the short Piper voice names, for example `amy`. See [speech-server.md](speech-server.md).
+Each Piper voice is a model of its own, so the voice name alone does not change the voice. `OTA_TTS_MODEL_EN`, `OTA_TTS_MODEL_PL` and `OTA_TTS_MODEL_UK` name the voice model of one language, in place of `OTA_TTS_MODEL`. The setup script writes the Polish and Ukrainian lines.
 
-`OTA_TURN_DEADLINE_S` is the time limit for one turn. The default is 8 seconds. The setup script writes 30, because a CPU model is slow.
+`OTA_TIMEZONE` is the time zone for questions such as "What time is it?", for example `Europe/Warsaw`. The setup script takes it from your host. The default is UTC.
+
+`OTA_TURN_DEADLINE_S` is the time limit for one turn. The default is 8 seconds. The setup script writes 60, because a CPU model is slow.
 
 ## Regenerate the token
 
@@ -166,17 +169,31 @@ docker compose exec server ota-admin-unlock
 The command writes a file in a private memory directory. The next login attempt clears the lock and deletes the file.
 The server writes an `admin_unlocked` row to the audit log. A restart also clears the lock.
 
+## Update an older install
+
+An `.env` file from before 2026-12-30 keeps its old values. Add or change these lines, then run `docker compose up -d`:
+
+```bash
+OTA_TTS_MODEL_PL=speaches-ai/piper-pl_PL-darkman-medium
+OTA_TTS_MODEL_UK=speaches-ai/piper-uk_UA-ukrainian_tts-medium
+OTA_TIMEZONE=Europe/Warsaw
+OTA_TURN_DEADLINE_S=60
+OTA_CHAT_MODEL=qwen3.5-4b
+```
+
+Put your own time zone in `OTA_TIMEZONE`. The new chat model is a download of about 2.7 GB.
+
 ## Cloud switch
 
 Use cloud models instead of local ones. This frees about 4.5 CPU and 5 GB.
-1. Remove `COMPOSE_PROFILES=local` and the local model lines from `.env`.
+1. Remove `COMPOSE_PROFILES=local` and the local model lines from `.env`, also `OTA_TTS_MODEL_PL` and `OTA_TTS_MODEL_UK`.
 2. Set `OTA_CHAT_MODEL`, `OTA_STT_MODEL` and `OTA_TTS_MODEL` to the cloud model names.
 3. Set `OTA_MODEL_BASE_URL` and `OTA_MODEL_KEY`. The `.env.example` file has the block.
 4. Keep `OTA_PIPELINE=voice`.
 5. Set `OTA_TURN_DEADLINE_S` back to 8 or remove it.
 6. Run `docker compose up -d`.
 
-To keep the local profile but use another chat model, set `OTA_LOCAL_CHAT_HF` in `.env` to another GGUF repo. No code change is needed. The default is Qwen3 1.7B Q8_0. Nanbeige4.3-3B is the documented alternative: set `OTA_LOCAL_CHAT_HF=Nanbeige/Nanbeige4.3-3B-GGUF:Q4_K_M` and `OTA_CHAT_MODEL=nanbeige4.3-3b`. This alternative is not tested.
+To keep the local profile but use another chat model, set `OTA_LOCAL_CHAT_HF` in `.env` to another GGUF repo. No code change is needed. The default is Qwen3.5 4B Q4_K_M. For English only, Qwen3 1.7B is about three times faster: set `OTA_LOCAL_CHAT_HF=Qwen/Qwen3-1.7B-GGUF:Q8_0` and `OTA_CHAT_MODEL=qwen3-1.7b`. In Polish and Ukrainian it makes up words and skips tools.
 
 ## Restart after a settings change
 

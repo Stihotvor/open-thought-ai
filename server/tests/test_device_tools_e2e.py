@@ -96,6 +96,9 @@ class Recorder:
         self.log.append((outcome, time.monotonic() - started))
         return outcome
 
+    def awaits_answer(self) -> bool:
+        return False
+
     async def confirmation(self, text: str) -> str | None:
         return await self.inner.confirmation(text)
 

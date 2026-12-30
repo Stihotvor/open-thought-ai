@@ -187,13 +187,13 @@ def test_qa_045_call_frame_size() -> None:
 # ---- history, rounds, budget ----
 
 
-def test_qa_047_tool_messages_out_of_history_and_speech() -> None:
+def test_qa_047_tool_results_out_of_history_and_speech() -> None:
     answer = result(result="SECRET-RESULT")
     run = Run([TOOL_ROUND, ("Volume is 30.", []), ("Hello.", [])], answer)
     asyncio.run(run_turn(run.session))
     asyncio.run(run_turn(run.session))
     second = run.endpoint.chats[2]
-    assert not [m for m in second if m["role"] == "tool" or m.get("tool_calls")]
+    assert [m["content"] for m in second if m["role"] == "tool"] == ["ok"]  # issue #145
     assert "Volume is 30." in json.dumps(second)
     assert "SECRET-RESULT" not in json.dumps(second)
     assert not [t for t in run.endpoint.spoken if "SECRET-RESULT" in t]

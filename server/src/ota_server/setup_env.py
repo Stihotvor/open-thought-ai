@@ -41,7 +41,7 @@ def _lines(pairs: list[tuple[str, str]]) -> str:
     return "".join(f"{k}={v}\n" for k, v in pairs)
 
 
-def render_env(s: Secrets) -> str:
+def render_env(s: Secrets, timezone: str = "UTC") -> str:
     token_hash = hashlib.sha256(s.device_token.encode()).hexdigest()
     speaches = f"http://{d.SPEACHES_IP}:8000/v1"
     return _lines(
@@ -62,10 +62,13 @@ def render_env(s: Secrets) -> str:
             ("OTA_STT_BASE_URL", speaches),
             ("OTA_STT_KEY", d.LOCAL_KEY),
             ("OTA_TTS_MODEL", d.TTS_MODEL),
+            ("OTA_TTS_MODEL_PL", d.TTS_MODEL_PL),
+            ("OTA_TTS_MODEL_UK", d.TTS_MODEL_UK),
             ("OTA_TTS_BASE_URL", speaches),
             ("OTA_TTS_KEY", d.LOCAL_KEY),
             ("OTA_ALLOW_INSECURE_MODEL_ENDPOINT", "1"),
             ("OTA_TURN_DEADLINE_S", str(d.TURN_DEADLINE_S)),
+            ("OTA_TIMEZONE", timezone),
         ]
     )
 
@@ -101,6 +104,7 @@ def write_private(path: Path, text: str, force: bool = False) -> None:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ota-setup-env", description=__doc__)
     parser.add_argument("--out", default=".", help="output directory")
+    parser.add_argument("--timezone", default="UTC", help="IANA name, for example Europe/Warsaw")
     parser.add_argument("--force", action="store_true", help="overwrite existing files")
     args = parser.parse_args(argv)
     out = Path(args.out)
@@ -114,7 +118,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             file=sys.stderr,
         )
     s = new_secrets()
-    texts = (render_env(s), render_migrate(s), render_setup(s))
+    texts = (render_env(s, args.timezone), render_migrate(s), render_setup(s))
     for name, text in zip(FILE_NAMES, texts, strict=True):
         write_private(out / name, text, args.force)
     print(f"Device token: {s.device_token}")

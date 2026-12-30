@@ -120,6 +120,9 @@ class Tools:
     def __init__(self) -> None:
         self.ran: list[ToolCall] = []
 
+    def awaits_answer(self) -> bool:
+        return False
+
     async def confirmation(self, text: str) -> str | None:
         return None
 

@@ -4,7 +4,7 @@ import pytest
 from fakes import noise, silence, tone
 
 from ota_server.protocol import BYTES_PER_SECOND
-from ota_server.vad import trim_speech
+from ota_server.vad import MIN_ANSWER_MS, trim_speech
 
 
 def test_speech_between_silences_is_trimmed() -> None:
@@ -44,3 +44,10 @@ def _timed(pcm: bytes) -> float:
 def test_bad_audio() -> None:
     with pytest.raises(ValueError):
         trim_speech(bytes(641))
+
+
+def test_a_short_answer_is_speech_when_an_answer_is_expected() -> None:
+    word = silence(100) + tone(200) + silence(100)  # the length of "tak"
+    assert trim_speech(word) is None
+    assert trim_speech(word, MIN_ANSWER_MS) is not None
+    assert trim_speech(silence(400), MIN_ANSWER_MS) is None

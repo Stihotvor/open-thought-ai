@@ -33,7 +33,7 @@ from .protocol import (
 )
 from .ratelimit import TokenBucket
 from .recorder import TurnRecorder
-from .reply import History, Notify, PlayedTurn, ReplyChunk, ReplySource, no_notify
+from .reply import History, Notify, PastTurn, PlayedTurn, ReplyChunk, ReplySource, no_notify
 
 log = logging.getLogger(__name__)
 
@@ -76,7 +76,7 @@ class DeviceSession:  # pylint: disable=too-many-instance-attributes  # one devi
     ) -> None:
         self.recorder = recorder  # saves the turns for the History page; None: no database
         # Chat memory of this connection only: what the device really played.
-        self.history: deque[tuple[str, str]] = deque(maxlen=history_turns)
+        self.history: deque[PastTurn] = deque(maxlen=history_turns)
         self.turn_limit = turn_limit
         self.speech_cap = SPEECH_CAP if speech_cap is None else speech_cap  # bytes per reply
         self.ws = ws
@@ -227,7 +227,7 @@ class DeviceSession:  # pylint: disable=too-many-instance-attributes  # one devi
         texts = [chunk.text for chunk in played if chunk.text]
         if texts:
             question, reply = played[0].question, " ".join(texts)
-            self.history.append((question, reply))
+            self.history.append(PastTurn(question, reply, tuple(played[0].tools)))
             if self.recorder is not None:
                 self.recorder.add(PlayedTurn(question, reply, truncated))
 

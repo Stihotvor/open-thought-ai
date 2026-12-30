@@ -6,4 +6,6 @@ if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
     echo "Image $IMAGE not found. Run: docker compose build server" >&2
     exit 1
 fi
-docker run --rm --pull=never -v "$PWD":/out -u "$(id -u)" "$IMAGE" ota-setup-env --out /out "$@"
+# The time zone of this host, for example Europe/Warsaw. Not found: UTC; change it in .env.
+ZONE="$(readlink /etc/localtime 2>/dev/null | sed -n 's|.*zoneinfo/||p')"
+docker run --rm --pull=never -v "$PWD":/out -u "$(id -u)" "$IMAGE" ota-setup-env --out /out --timezone "${ZONE:-UTC}" "$@"
