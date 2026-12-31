@@ -43,6 +43,7 @@ These lines stay plain text with `json`:
 - The `print` output of the CLIs.
 - The output of MCP stdio child processes.
 - The uvicorn reload parent.
+- The service `backup`. Read it with `docker compose logs backup`.
 
 ## What a log line does not hold
 

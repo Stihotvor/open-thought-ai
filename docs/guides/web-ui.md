@@ -76,7 +76,7 @@ Warning: do not trust other containers on the same Docker host. Docker masquerad
 ## Pages and forms
 All pages need a login. Plain HTML forms do the writes. There is no JavaScript, except on the flasher page.
 - Status shows data only.
-- History has "Forget everything". It deletes all conversations and clears what the connected device remembers of the talk and the long-term memory. It needs a re-auth and a tick in the box. You cannot undo it. Database backups made earlier still hold the conversations.
+- History has "Forget everything". It deletes all conversations and clears what the connected device remembers of the talk and the long-term memory. It needs a re-auth and a tick in the box. You cannot undo it. Backups made earlier still hold the conversations: see [backup.md](backup.md#deleted-history-in-old-backups).
 - MCP servers adds, changes, turns off and removes remote MCP servers, and allows their tools. Every change needs a re-auth and applies after a restart. Servers of the servers file show as read only. See [mcp-servers.md](mcp-servers.md#add-a-server-on-the-web-page).
 - Settings has an edit form for the language, voice, system prompt, volume, retention days, memory retention days and speech cap. The server reads these once at startup, except the two retention values, which each daily purge reads again. The page shows "restart needed" after a save. Run `docker compose restart server`.
 - Device has "Regenerate token". It needs a re-auth. The new token shows once. Then reprovision the device.

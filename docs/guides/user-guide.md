@@ -84,7 +84,7 @@ The local stack needs far more than the old limit of 1.2 CPU and 1800 MB.
 | total | 5.3 | 5632 |
 
 These are limits, not measurements. The one-shot services run first and exit, so they are not in the total.
-Without the profile `local` (cloud switch) the total is 0.8 CPU and 512 MB.
+Without the profile `local` (cloud switch) the total is 0.8 CPU and 512 MB. The optional nightly backup adds 0.2 CPU and 64 MB.
 The total is about three times the old budget. It does not fit next to other large services on a 6 GB host.
 Run `docker stats` during a turn and compare. You can change each limit in `.env`.
 
@@ -170,10 +170,10 @@ A new tool starts off and asks for a spoken yes. Pin each tool by its hash in th
 ## Backup
 
 The data is in two Docker volumes.
-- `pgdata` holds the database. Dump it with `pg_dump`.
+- `pgdata` holds the database. The nightly backup saves it, but it is off until you turn it on.
 - `firmware-out` holds the built firmware. You can rebuild it.
 
-See [backup.md](backup.md) for the commands.
+See [backup.md](backup.md): how to turn it on, restore, and keep a copy on another machine.
 
 ## Break-glass unlock
 
