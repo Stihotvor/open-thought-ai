@@ -16,6 +16,8 @@ from email import message_from_bytes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
+from word_vectors import word_vector
+
 from ota_server.protocol import BYTES_PER_SECOND, SAMPLE_RATE
 
 DEFAULT_HEARD = "Hello there."
@@ -118,6 +120,10 @@ def _handler(models: FakeModels) -> type[BaseHTTPRequestHandler]:
                         self.send_error(models.voice_failures.popleft().status)
                     else:
                         self.answer("audio/wav", _wav(models.tts_pcm()))
+                case "/v1/embeddings":
+                    texts = json.loads(body)["input"]
+                    data = [{"index": i, "embedding": word_vector(t)} for i, t in enumerate(texts)]
+                    self.answer("application/json", json.dumps({"data": data}).encode())
                 case _:
                     self.send_error(404)
 

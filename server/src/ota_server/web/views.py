@@ -14,9 +14,6 @@ from .queries import CUT, PAGE_SIZE
 
 USED = "used"
 NOT_USED = "not used yet"
-USED_SETTINGS = frozenset(
-    {"language", "voice", "system_prompt", "volume", "retention_days", "speech_cap_s"}
-)
 ENV_FIELDS = ("pipeline",)
 DB_FIELDS = (
     "language",
@@ -27,6 +24,7 @@ DB_FIELDS = (
     "memory_retention_days",
     "speech_cap_s",
 )
+USED_SETTINGS = frozenset(DB_FIELDS)
 
 
 def encode_cursor(ts: datetime, ident: UUID) -> str:

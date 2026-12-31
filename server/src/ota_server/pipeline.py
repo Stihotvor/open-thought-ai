@@ -43,6 +43,7 @@ from .continuation import UnspokenText, is_continue
 from .db.voice_settings import VoiceSettings
 from .endpoints import TTS
 from .hub.types import ToolContext
+from .memory.service import Memory
 from .protocol import TurnError
 from .providers import CALL_CAPS, MAX_TTS_TEXT, ModelClient, ProviderError, new_turn_budget
 from .ratelimit import TURN_DEADLINE, CallCapExceeded, DeadlineExceeded, RateLimited, TurnBudget
@@ -290,7 +291,9 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
         timer: TimerFactory = StageTimer,
         deadline_s: float = TURN_DEADLINE,
         now: Callable[[], datetime] | None = None,
+        memory: Memory | None = None,
     ) -> None:
+        self.memory = memory
         self.now = now  # the local time for the chat model; None: it does not get the time
         self.deadline_s = deadline_s
         self.client = client
@@ -301,9 +304,9 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
         self.unspoken = UnspokenText()
         self.turns = 0  # the id of the latest turn in the turn.latency line
 
-    def messages(self, text: str, history: History) -> list[dict[str, Any]]:
+    def messages(self, text: str, history: History, facts: str = "") -> list[dict[str, Any]]:
         """The chat input: system prompt, the newest remembered turns that fit in
-        MAX_HISTORY_CHARS, then the time and the new question."""
+        MAX_HISTORY_CHARS, then the time, the note of the long-term memory and the question."""
         past: list[dict[str, Any]] = []
         size = 0
         for question, reply, used in reversed(history):
@@ -315,10 +318,11 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
                 *past_tools(used),
                 {"role": "assistant", "content": reply},
             ]
+        clock = time_note(self.now()) if self.now else ""
         return [
             {"role": "system", "content": system_prompt(self.language, self.extra)},
             *past,
-            {"role": "user", "content": (time_note(self.now()) if self.now else "") + text},
+            {"role": "user", "content": clock + facts + text},
         ]
 
     async def synthesize(self, chunk: str, budget: TurnBudget) -> bytes:
@@ -391,6 +395,8 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
         self.turns += 1
         clock = TurnClock(self.turns, self.timer)
         turn = self._turn(pcm, history, notify, clock, tools)
+        if self.memory is not None:
+            self.memory.pause()
         try:
             async with contextlib.aclosing(turn) as chunks:
                 async for chunk in chunks:
@@ -407,6 +413,18 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
             raise
         finally:
             clock.log()
+            if self.memory is not None:
+                self.memory.resume()
+
+    async def recall(self, text: str, clock: TurnClock) -> str:
+        """The note of the long-term memory for this question; the memory learns from it later."""
+        if self.memory is None:
+            return ""
+        self.memory.note(text)
+        facts = await self.memory.recall(text)
+        clock.mark("memory")
+        clock.chat_started()  # the chat times leave the recall out
+        return facts
 
     async def _turn(
         self,
@@ -444,8 +462,11 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
             feed.end()
         else:
             self.unspoken.drop()  # "continue" means the newest reply
+            facts = await self.recall(text, clock)
             chat = asyncio.create_task(
-                self.read_chat(self.messages(text, history), budget, feed, clock, tools, used)
+                self.read_chat(
+                    self.messages(text, history, facts), budget, feed, clock, tools, used
+                )
             )
         try:
             reply = self.speak(text, feed, budget, clock, tools, used)

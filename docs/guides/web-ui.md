@@ -76,7 +76,7 @@ Warning: do not trust other containers on the same Docker host. Docker masquerad
 ## Pages and forms
 All pages need a login. Plain HTML forms do the writes. There is no JavaScript, except on the flasher page.
 - Status, History and MCP servers show data only.
-- Settings has an edit form for the language, voice, system prompt, volume, retention days, memory retention days and speech cap. The server reads these once at startup. The page shows "restart needed" after a save. Run `docker compose restart server`.
+- Settings has an edit form for the language, voice, system prompt, volume, retention days, memory retention days and speech cap. The server reads these once at startup, except the two retention values, which each daily purge reads again. The page shows "restart needed" after a save. Run `docker compose restart server`.
 - Device has "Regenerate token". It needs a re-auth. The new token shows once. Then reprovision the device.
 - Tools has "Delete" for stale tools. It needs a re-auth.
 - Flasher (`/flasher`) flashes the firmware over USB from Chrome or Edge. See [user-guide.md](user-guide.md).
