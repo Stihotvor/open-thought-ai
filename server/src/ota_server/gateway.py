@@ -102,8 +102,8 @@ async def device_endpoint(ws: WebSocket, settings: Settings = Depends(get_settin
         return
 
     await slot.take(ws)
-    reply_source = ws.app.state.reply_source  # set at startup in main.py
-    voice = getattr(ws.app.state, "voice_settings", DEFAULT_VOICE_SETTINGS)  # the startup snapshot
+    reply_source = ws.app.state.reply_source  # set in main.py and live_settings.py
+    voice = getattr(ws.app.state, "voice_settings", DEFAULT_VOICE_SETTINGS)  # what runs now
     store = getattr(ws.app.state, "history_store", None)  # absent without a database
     session = DeviceSession(
         ws,
@@ -115,16 +115,16 @@ async def device_endpoint(ws: WebSocket, settings: Settings = Depends(get_settin
         language=voice.language,  # the same setting as the pipeline's (main.py)
         recorder=None if store is None else TurnRecorder(store),
     )
-    await ws.send_json(
-        {
-            "type": "hello",
-            "proto": PROTO_VERSION,
-            "language": voice.language,
-            "volume": voice.volume,
-        }
-    )
-    slot.sessions.add(session)
+    slot.sessions.add(session)  # before the hello: a save during that send reaches it too
     try:
+        await ws.send_json(
+            {
+                "type": "hello",
+                "proto": PROTO_VERSION,
+                "language": voice.language,
+                "volume": voice.volume,
+            }
+        )
         while True:
             frame = await ws.receive()
             if frame["type"] == "websocket.disconnect":

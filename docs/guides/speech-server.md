@@ -127,7 +127,7 @@ OTA_TTS_BURST=2
 ```
 
 The server does not read `OTA_TTS_VOICE`. It takes the voice from the `voice` column of the
-`settings` row (restart the server after a change). Only the `latency_run` tool reads
+`settings` row (change it on the Settings page). Only the `latency_run` tool reads
 `OTA_TTS_VOICE` (see [latency-run.md](latency-run.md)).
 
 Chat can stay on Mistral (the default endpoint).

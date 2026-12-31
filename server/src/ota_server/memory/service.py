@@ -51,7 +51,7 @@ class Memory:  # pylint: disable=too-many-instance-attributes
         self.state = UNAVAILABLE
         self._client = client
         self._store = store
-        self._language = language  # the English name of the language
+        self.language = language  # the English name; live_settings.py changes it
         self._idle_s = idle_s
         self._now = now
         self._lock = asyncio.Lock()  # checks and deletes the collection, one at a time
@@ -143,7 +143,7 @@ class Memory:  # pylint: disable=too-many-instance-attributes
         said = list(self._said)
         now = self._now()
         budget = TurnBudget(deadline_s=LEARN_S)
-        messages = learn_messages(said, self._language, now)
+        messages = learn_messages(said, self.language, now)
         async with contextlib.aclosing(self._client.chat(messages, budget)) as parts:
             texts = parse_facts("".join([part async for part in parts]))
         if texts:

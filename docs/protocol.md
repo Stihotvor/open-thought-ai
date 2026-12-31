@@ -52,7 +52,7 @@ One WebSocket connection between the device and the server.
 | `confirm.request` | S→D | `turn`, `tool`, `timeout_ms` | A risky tool needs a spoken "yes". Device shows the confirm face. |
 | `tool.call` | S→D | `id`, `name`, `args` | Run a device tool. Handled in any state. `id` is an integer, counted from 1 per session. |
 | `tool.result` | D→S | `id`, `ok`, `result` or `error` | `id` is the same integer. Must arrive within **2 s**, else the server records a timeout error. |
-| `settings.update` | S→D | `volume?`, `language?` | Pushed when the web UI changes a device setting. |
+| `settings.update` | S→D | `volume?`, `language?` | A save on the web page changed the volume or the language. It has only the changed fields and can come at any time, also during a turn. The device applies `volume` at once. It ignores `language`: the server uses it from the next turn. A device that connects later gets both in `hello`. |
 | `error` | S→D | `turn`, `code` | Turn failed. Device plays a **local** sound per code (an unknown code plays a fallback sound) and goes idle. |
 
 ### Error codes
@@ -75,7 +75,7 @@ Errors are never sent as audio, so they work even when TTS is down.
 ### Exact-match rule
 1. Make the transcript lowercase.
 2. Remove punctuation and spaces at the start and at the end.
-3. The result must be equal to one yes word of the session language. Other languages do not count.
+3. The result must be equal to one yes word of the session language. Other languages do not count. The session language is the one of the question: a language saved after the question applies from the turn after the answer.
 
 | Language | Yes words |
 |---|---|

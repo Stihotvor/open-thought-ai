@@ -82,6 +82,8 @@ class DeviceSession:  # pylint: disable=too-many-instance-attributes  # one devi
         self.speech_cap = SPEECH_CAP if speech_cap is None else speech_cap  # bytes per reply
         self.ws = ws
         self.reply_source = reply_source
+        # Saved settings that wait for the next turn: reply source, language, speech cap.
+        self.next_settings: tuple[ReplySource, str, int] | None = None
         self.turn = 0
         self.listening = False
         self.audio = bytearray()
@@ -125,6 +127,10 @@ class DeviceSession:  # pylint: disable=too-many-instance-attributes  # one devi
             case other:
                 log.info("ignored message type %s", other)
 
+    def use_from_next_turn(self, source: ReplySource, language: str, speech_cap: int) -> None:
+        """The settings changed: an open turn or confirm question keeps the old ones."""
+        self.next_settings = (source, language, speech_cap)
+
     async def start_listening(self) -> None:
         old = self.turn
         await self.cancel_reply()
@@ -135,6 +141,9 @@ class DeviceSession:  # pylint: disable=too-many-instance-attributes  # one devi
         if token is not None:
             await self.stop_timer()
             self.confirm_timer = asyncio.create_task(self.release_later(token))
+        elif self.next_settings is not None:  # not for the answer to a confirm question
+            self.reply_source, self.hub.language, self.speech_cap = self.next_settings
+            self.next_settings = None
         self.audio.clear()
         self.listening = True
         self.credit = START_CREDIT  # credit counts per turn and adds up from here

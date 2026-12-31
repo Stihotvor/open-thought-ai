@@ -119,8 +119,12 @@ class McpHub:
 
     @property
     def language(self) -> str:
-        """The session language (D5); read-only."""
+        """The session language (D5). The session changes it between turns only."""
         return self._language
+
+    @language.setter
+    def language(self, language: str) -> None:
+        self._language = language
 
     @property
     def gate(self) -> ConfirmGate:

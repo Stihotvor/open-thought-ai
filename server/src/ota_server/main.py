@@ -20,6 +20,7 @@ from .db.voice_settings import VoiceSettings, VoiceSettingsError, load_voice_set
 from .endpoints import EMBEDDINGS, ConfigError, voice_roles
 from .gateway import router
 from .hub.token_holder import TokenHolder, load_token_hash
+from .live_settings import LiveSettings
 from .logsetup import configure_logging, load_log_settings
 from .mcp.config import McpServerConfig, load_servers
 from .mcp.connect import checked_connect
@@ -172,6 +173,8 @@ async def run_services(application: FastAPI) -> AsyncIterator[None]:
         application.state.reply_source = source
         memory = source.memory if isinstance(source, VoicePipeline) else None
         application.state.memory = memory  # memory.clear() forgets everything
+        if db_settings.database_url is not None:  # the Settings page applies a save with it
+            application.state.live_settings = LiveSettings(application, settings, db_settings)
         if memory is not None:
             await stack.enter_async_context(memory.running(partial(memory_days, db_settings)))
         managed = await asyncio.to_thread(

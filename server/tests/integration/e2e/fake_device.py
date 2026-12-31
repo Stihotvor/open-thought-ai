@@ -55,6 +55,7 @@ class Device:
         self.tool_calls: list[tuple[str, dict[str, Any]]] = []
         self.on_tool: ToolHandler = lambda _name, _args: "ok"
         self.settings: Message = {}
+        self.updates: list[Message] = []  # settings.update messages seen during a turn
 
     def __enter__(self) -> Self:
         self.ws = self.opening.__enter__()
@@ -116,6 +117,8 @@ class Device:
                     return reply
             elif frame["type"] == "tool.call":
                 self.answer_tool(frame)
+            elif frame["type"] == "settings.update":  # belongs to no turn
+                self.updates.append(frame)
             else:
                 assert frame["turn"] == turn, frame
                 reply.messages.append(frame)
