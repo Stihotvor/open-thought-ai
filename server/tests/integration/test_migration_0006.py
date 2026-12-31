@@ -111,6 +111,7 @@ def test_grants_survive_second_db_setup(app_instance: AppInstance) -> None:
 
 
 def test_downgrade_refuses_with_new_events(app_instance: AppInstance, admin_engine: Engine) -> None:
+    migrate(app_instance.owner, downgrade=True, allow_downgrade=True)  # 0007 -> 0006
     _insert(app_instance, "admin_unlocked")
     with pytest.raises(DBAPIError, match="downgrade refused"):
         migrate(app_instance.owner, downgrade=True, allow_downgrade=True)

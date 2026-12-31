@@ -27,8 +27,9 @@ EVENTS = (
     "token_regenerated",
     "tool_deleted",
     "admin_unlocked",
+    "history_deleted",
 )
-DETAIL_KEYS = ("reason", "locked_for", "keys", "tool_id")
+DETAIL_KEYS = ("reason", "locked_for", "keys", "tool_id", "deleted")
 STATEMENT_TIMEOUT_SQL = "SET LOCAL statement_timeout = '3s'"
 INSERT_SQL = (
     "INSERT INTO admin_audit (event, client_ip, detail) "

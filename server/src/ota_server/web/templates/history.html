@@ -12,4 +12,12 @@
 {% if page.next_cursor %}
 <p><a href="/history?cursor={{ page.next_cursor | urlencode }}">next</a></p>
 {% endif %}
+<h2>Forget everything</h2>
+<p>This deletes every conversation, and the device forgets what you talked about. You cannot
+undo it. Settings, tools and existing database backups stay.</p>
+<form method="post" action="/history/forget">
+<input type="hidden" name="csrf" value="{{ csrf_token }}">
+<p><label><input type="checkbox" name="confirm" value="yes" required> delete all conversations</label></p>
+<p><button type="submit">Forget everything</button></p>
+</form>
 {% endblock %}
