@@ -19,6 +19,7 @@ from ..pg_support import AppInstance
 from .fake_device import Device
 from .fake_models import FakeModels
 
+HERE = Path(__file__).parent
 START_S = 30.0
 STOP_S = 10.0
 TOKEN = "e2e-device-token-0123456789abcdef0123456789"
@@ -33,6 +34,7 @@ class Stack:
     models: FakeModels
     folder: Path
     env: dict[str, str] = field(default_factory=dict)  # extra OTA_ settings of a test
+    app: str = "ota_server.main:app"
     port: int = 0
     process: subprocess.Popen[bytes] | None = None
 
@@ -63,7 +65,7 @@ class Stack:
         }
 
     def start(self) -> None:
-        command = [sys.executable, "-m", "uvicorn", "ota_server.main:app"]
+        command = [sys.executable, "-m", "uvicorn", self.app, "--app-dir", str(HERE)]
         with self.log_file.open("w") as log:
             self.process = subprocess.Popen(  # noqa: S603
                 [*command, "--host", "127.0.0.1", "--port", "0"],

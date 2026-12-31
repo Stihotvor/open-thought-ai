@@ -15,6 +15,7 @@ from ota_server import setup_defaults as d
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "compose.yaml"
 ONE_SHOT = {"db-setup", "migrate", "firmware", "speaches-models"}
+OPTIONAL = {"backup"}  # its cost is in the text below the budget table
 SUBNET = ipaddress.ip_network("172.29.77.0/24")
 
 
@@ -187,12 +188,27 @@ def _table_rows() -> dict[str, tuple[float, float]]:
 
 def test_budget_table_matches_limits() -> None:
     rows = _table_rows()
-    steady = {n: s for n, s in _hardened().items() if n not in ONE_SHOT}
+    steady = {n: s for n, s in _hardened().items() if n not in ONE_SHOT | OPTIONAL}
     assert set(rows) == set(steady) | {"total"}
     for name, svc in steady.items():
         assert rows[name] == (_default(svc["cpus"]), _mem_mb(svc["mem_limit"])), name
     assert rows["total"][0] == pytest.approx(sum(r[0] for n, r in rows.items() if n != "total"))
     assert rows["total"][1] == sum(r[1] for n, r in rows.items() if n != "total")
+
+
+def test_backup_service() -> None:
+    svc = _services()["backup"]
+    assert svc["profiles"] == ["backup"]
+    assert "env_file" not in svc  # only the values it needs, not all of .env
+    secrets = _env_keys(ROOT / ".env.setup.example") - {"OTA_DEVICE_ID"}
+    assert not secrets & set(svc["environment"])
+    # A directory that Docker makes belongs to root: the service could not write to it.
+    assert svc["volumes"][0]["bind"] == {"create_host_path": False}
+    assert f"adds {svc['cpus']} CPU and {_mem_mb(svc['mem_limit']):.0f} MB" in COMPOSE.read_text()
+    # pg_dump must not be older than the server.
+    image = _services()["postgres"]["image"]
+    assert f"\nFROM {image}\n" in (ROOT / "backup" / "Dockerfile").read_text()
+    assert "/backups/" in (ROOT / ".gitignore").read_text().splitlines()
 
 
 def test_example_env_files_are_placeholders_and_ignored() -> None:
