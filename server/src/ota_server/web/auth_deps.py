@@ -17,6 +17,8 @@ from .client import ClientInfo, client_info
 log = logging.getLogger(__name__)
 MAX_FORM_BYTES = 4096
 MAX_TOOLS_FORM_BYTES = 65536  # the form with one line per tool of an MCP server
+# 2000 characters of system prompt: a Cyrillic letter is 6 bytes in a form, an emoji 12.
+MAX_SETTINGS_FORM_BYTES = 32768
 SESSION_COOKIE = "ota_session"
 LOGIN_URL = "/login"
 REAUTH_WINDOW_S = 300.0
@@ -176,12 +178,18 @@ async def reject(state: AuthState, ip: str) -> HTTPException:
     return HTTPException(status_code=403, detail="Forbidden")
 
 
+def form_limit(path: str) -> int:
+    if path == "/settings":
+        return MAX_SETTINGS_FORM_BYTES
+    return MAX_TOOLS_FORM_BYTES if MCP_TOOLS_PATH.fullmatch(path) else MAX_FORM_BYTES
+
+
 async def read_form(request: Request) -> FormData:
     """The urlencoded body as a form, capped per route (413 before any parsing)."""
     cached = getattr(request.state, "admin_form", None)
     if cached is not None:
         return cached  # type: ignore[no-any-return]
-    limit = MAX_TOOLS_FORM_BYTES if MCP_TOOLS_PATH.fullmatch(request.url.path) else MAX_FORM_BYTES
+    limit = form_limit(request.url.path)
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > limit:
         raise HTTPException(status_code=413, detail="Request too large")
