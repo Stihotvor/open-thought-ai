@@ -33,16 +33,26 @@ class TurnRecorder:
         self._pause_s = pause_s
         self._store = store
         self._conversation: UUID | None = None
-        self._queue: asyncio.Queue[PlayedTurn | None] = asyncio.Queue()
+        # Each turn waits with the generation it was added in: forget() starts a new one.
+        self._queue: asyncio.Queue[tuple[int, PlayedTurn] | None] = asyncio.Queue()
+        self._generation = 0
+        self._writing = asyncio.Lock()
         self._task: asyncio.Task[None] | None = None
 
     def add(self, turn: PlayedTurn) -> None:
         if self._queue.qsize() >= MAX_WAITING:
             log.error("history turn dropped: %d turns wait for the database", MAX_WAITING)
             return
-        self._queue.put_nowait(turn)
+        self._queue.put_nowait((self._generation, turn))
         if self._task is None:
             self._task = asyncio.create_task(self._run())
+
+    async def forget(self) -> None:
+        """Drop the turns that wait and leave the conversation. When it returns, no older turn
+        can reach the database any more: a write that already runs has ended."""
+        self._generation += 1
+        async with self._writing:
+            self._conversation = None
 
     async def close(self) -> None:
         """Save the turns that wait, then end the conversation."""
@@ -51,16 +61,20 @@ class TurnRecorder:
             await self._task
 
     async def _run(self) -> None:
-        while (turn := await self._next()) is not None:
-            try:
-                self._conversation = await asyncio.to_thread(
-                    self._store.add, self._conversation, turn
-                )
-            except Exception as exc:  # pylint: disable=broad-exception-caught
-                log.error("history turn not saved (%s)", type(exc).__name__)
+        while (item := await self._next()) is not None:
+            generation, turn = item
+            async with self._writing:
+                if generation == self._generation:
+                    await self._save(turn)
         await self._end()
 
-    async def _next(self) -> PlayedTurn | None:
+    async def _save(self, turn: PlayedTurn) -> None:
+        try:
+            self._conversation = await asyncio.to_thread(self._store.add, self._conversation, turn)
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            log.error("history turn not saved (%s)", type(exc).__name__)
+
+    async def _next(self) -> tuple[int, PlayedTurn] | None:
         """The next turn, or None on close. A pause ends the open conversation."""
         try:
             return await asyncio.wait_for(self._queue.get(), self._pause_s)

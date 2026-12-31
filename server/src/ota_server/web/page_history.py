@@ -1,14 +1,22 @@
-"""The History pages: the conversation list and one conversation (decision rule 13)."""
+"""The History pages: the conversation list and one conversation (decision rule 13).
+
+POST /history/forget is "Forget everything" (docs/data-model.md, Retention and deletion).
+"""
 
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import Connection
-from starlette.responses import Response
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import RedirectResponse, Response
 
+from .. import gateway
 from ..db.settings import DbSettings
+from ..pipeline import VoicePipeline
 from . import queries, views
+from .auth_deps import read_form
 from .page_data import Opener, conn_factory, db_settings, read, render
+from .writes import dangerous_deps, write_transaction
 
 router = APIRouter()
 
@@ -68,3 +76,27 @@ def conversation(
         return render(request, "conversation.html", title, page=page, conversation_id=ident)
 
     return read(request, title, settings, opener, lambda conn: _turns(conn, ident, start), show)
+
+
+def erase(request: Request) -> None:
+    """One transaction: every conversation, then the audit row with the count."""
+    detail: dict[str, str | int] = {}
+    with write_transaction(request, "history_deleted", detail) as conn:
+        detail["deleted"] = queries.delete_history(conn)
+
+
+@router.post("/history/forget", dependencies=dangerous_deps)
+async def forget_everything(request: Request) -> Response:
+    """Delete all history: what the server holds in memory, then the database.
+
+    Memory goes first, so that no turn from before the click is saved after the delete. When
+    the delete fails, the page answers 503 and only the memory is cleared.
+    """
+    if (await read_form(request)).get("confirm") != "yes":
+        raise HTTPException(status_code=422, detail="Tick the box to confirm")
+    await gateway.slot.forget_all()
+    source = getattr(request.app.state, "reply_source", None)
+    if isinstance(source, VoicePipeline):
+        source.unspoken.drop()  # the text that "continue" would speak
+    await run_in_threadpool(erase, request)
+    return RedirectResponse("/history", status_code=303)

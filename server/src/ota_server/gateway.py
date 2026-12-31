@@ -32,6 +32,8 @@ class SessionSlot:
 
     def __init__(self) -> None:
         self.ws: WebSocket | None = None
+        # Also a replaced session that still saves its last turns: "Forget everything" needs all.
+        self.sessions: set[DeviceSession] = set()
         self.turns: TokenBucket | None = None  # kept across reconnects, so a reconnect is no reset
 
     def turn_limit(self, settings: Settings) -> TokenBucket:
@@ -52,6 +54,11 @@ class SessionSlot:
         if old is not None:
             with contextlib.suppress(RuntimeError):  # socket already closed
                 await old.close(code=code)
+
+    async def forget_all(self) -> None:
+        """No session keeps or saves a turn from before this call."""
+        for session in tuple(self.sessions):
+            await session.forget()
 
     def release(self, ws: WebSocket) -> None:
         if self.ws is ws:
@@ -116,6 +123,7 @@ async def device_endpoint(ws: WebSocket, settings: Settings = Depends(get_settin
             "volume": voice.volume,
         }
     )
+    slot.sessions.add(session)
     try:
         while True:
             frame = await ws.receive()
@@ -132,4 +140,7 @@ async def device_endpoint(ws: WebSocket, settings: Settings = Depends(get_settin
         pass
     finally:
         slot.release(ws)  # first, so a failure below cannot keep the slot
-        await session.close()
+        try:
+            await session.close()
+        finally:
+            slot.sessions.discard(session)

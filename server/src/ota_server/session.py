@@ -77,6 +77,7 @@ class DeviceSession:  # pylint: disable=too-many-instance-attributes  # one devi
         self.recorder = recorder  # saves the turns for the History page; None: no database
         # Chat memory of this connection only: what the device really played.
         self.history: deque[PastTurn] = deque(maxlen=history_turns)
+        self.forgotten = False  # forget() came during the running reply: it leaves no trace
         self.turn_limit = turn_limit
         self.speech_cap = SPEECH_CAP if speech_cap is None else speech_cap  # bytes per reply
         self.ws = ws
@@ -154,6 +155,7 @@ class DeviceSession:  # pylint: disable=too-many-instance-attributes  # one devi
             self.confirm_timer.cancel()
             self.confirm_timer = None
         self.open_turn = self.turn
+        self.forgotten = False
         history = tuple(self.history)  # a snapshot: the source never sees later changes
         self.reply_task = asyncio.create_task(self.reply(self.turn, bytes(self.audio), history))
 
@@ -225,11 +227,19 @@ class DeviceSession:  # pylint: disable=too-many-instance-attributes  # one devi
         """Keep the question and the chunks the device played. A chunk cut by the cap, an
         abort or an error ends with "…", so "continue" goes on from there."""
         texts = [chunk.text for chunk in played if chunk.text]
-        if texts:
+        if texts and not self.forgotten:
             question, reply = played[0].question, " ".join(texts)
             self.history.append(PastTurn(question, reply, tuple(played[0].tools)))
             if self.recorder is not None:
                 self.recorder.add(PlayedTurn(question, reply, truncated))
+
+    async def forget(self) -> None:
+        """ "Forget everything": the chat memory and the turns not saved yet. A running reply
+        plays on, but is not remembered or saved."""
+        self.forgotten = True
+        self.history.clear()
+        if self.recorder is not None:
+            await self.recorder.forget()
 
     def notifier(self, turn: int) -> Notify:
         """The source's Notify for this turn: it sends the transcript while the turn is open."""
@@ -290,7 +300,7 @@ class DeviceSession:  # pylint: disable=too-many-instance-attributes  # one devi
             sent += min(len(item.pcm), room)
             if len(item.pcm) > room:
                 reason = "cap"
-                if item.keep_rest is not None:
+                if item.keep_rest is not None and not self.forgotten:
                     item.keep_rest()
                 break
             played[-1] = item  # played in full

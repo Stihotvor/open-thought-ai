@@ -40,6 +40,9 @@ TOOL_NAME_SQL = (
     "SELECT s.name AS server, t.name FROM tool t JOIN mcp_server s ON s.id = t.mcp_server_id "
     "WHERE t.id = CAST(:id AS uuid)"
 )
+# Turns go by cascade. The app role has no TRUNCATE right, and a DELETE needs no new one.
+DELETE_HISTORY_SQL = "DELETE FROM conversation"
+DELETE_HISTORY_TIMEOUT_SQL = "SET LOCAL statement_timeout = '30s'"  # years of turns fit in this
 EXISTS_SQL = "SELECT id FROM conversation WHERE id = CAST(:id AS uuid)"
 TURNS_SQL = (
     f"SELECT id, role, left(content, {CUT + 1}) AS content, truncated AS stored_truncated, "
@@ -81,6 +84,12 @@ def tool_names(conn: Connection, tool_id: str) -> tuple[str, str] | None:
 def conversation_exists(conn: Connection, conversation_id: str) -> bool:
     row = conn.execute(text(EXISTS_SQL), {"id": conversation_id}).mappings().first()
     return row is not None
+
+
+def delete_history(conn: Connection) -> int:
+    """Delete every conversation with its turns. Returns the number of conversations."""
+    conn.execute(text(DELETE_HISTORY_TIMEOUT_SQL))
+    return int(conn.execute(text(DELETE_HISTORY_SQL)).rowcount)
 
 
 def list_turns(conn: Connection, conversation_id: str, after: int) -> list[Row]:
