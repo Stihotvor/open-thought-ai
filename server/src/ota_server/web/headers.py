@@ -14,7 +14,8 @@ HEADERS = {
         "frame-ancestors 'none'; base-uri 'none'"
     ),
     "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
+    # Not no-referrer: a browser then posts every form with "Origin: null", which origin_ok refuses.
+    "Referrer-Policy": "same-origin",
     "Cache-Control": "no-store",
 }
 FLASHER_CSP = (

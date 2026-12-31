@@ -179,7 +179,7 @@ def test_headers_on_404_and_500() -> None:
         assert response.status_code == status
         assert "default-src 'none'" in response.headers["content-security-policy"]
         assert response.headers["x-content-type-options"] == "nosniff"
-        assert response.headers["referrer-policy"] == "no-referrer"
+        assert response.headers["referrer-policy"] == "same-origin"
         assert response.headers["cache-control"] == "no-store"
         assert HEADER_SECRET not in response.text
 
