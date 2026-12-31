@@ -32,6 +32,8 @@ from .reply import ReplySource
 from .retention_loop import retention_loop
 from .session import echo
 from .web import mount_web
+from .web.audit_limit import summary_loop
+from .web.auth_deps import write_failure_summaries
 
 log = logging.getLogger(__name__)
 
@@ -107,6 +109,22 @@ async def registry_sync_task(
 
 
 @asynccontextmanager
+async def audit_summary_task(application: FastAPI) -> AsyncIterator[None]:
+    """The failed-login summary loop, only with the web pages. Writes what is left on exit."""
+    auth = getattr(application.state, "auth", None)
+    if auth is None:
+        yield
+        return
+    stop = asyncio.Event()
+    task = asyncio.create_task(summary_loop(partial(write_failure_summaries, auth), stop))
+    try:
+        yield
+    finally:
+        stop.set()
+        await task
+
+
+@asynccontextmanager
 async def run_services(application: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()  # fail at startup on missing or invalid settings
     db_settings = DbSettings()  # type: ignore[call-arg]
@@ -127,6 +145,7 @@ async def run_services(application: FastAPI) -> AsyncIterator[None]:
         application.state.history_store = HistoryStore(db_settings)
     async with AsyncExitStack() as stack:
         await stack.enter_async_context(retention_task(db_settings))
+        await stack.enter_async_context(audit_summary_task(application))
         application.state.reply_source = await start_reply_source(settings, voice, stack)
         application.state.mcp_sources = await start_mcp_sources(settings, stack)
         await stack.enter_async_context(registry_sync_task(settings, db_settings, application))

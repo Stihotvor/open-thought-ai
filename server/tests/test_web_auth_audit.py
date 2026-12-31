@@ -74,7 +74,9 @@ def test_detail_keys_are_limited_and_values_typed() -> None:
     writer(conn).record("lockout", "::1", cast(Any, detail))
     sent = insert_params(conn)["detail"]
     assert "hunter2" not in sent and "flag" not in sent
-    assert set(DETAIL_KEYS) == {"reason", "locked_for", "keys", "tool_id"}
+    assert set(DETAIL_KEYS) == {
+        "reason", "locked_for", "keys", "tool_id", "count", "ips", "since", "until",
+    }  # fmt: skip
     assert '"locked_for": 60' in sent
 
 
