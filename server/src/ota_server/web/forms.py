@@ -83,7 +83,8 @@ def _check_text(name: str, raw: str, errors: list[str]) -> str | None:
 def _prompt(form: FormData) -> str | None:
     if form.get("clear_system_prompt"):
         return ""
-    return _text(form, "system_prompt") or None
+    # A browser sends each line break as CRLF but counts it as one character (maxlength).
+    return (_text(form, "system_prompt") or "").replace("\r\n", "\n") or None
 
 
 def parse_settings_form(form: FormData) -> SettingsInput:

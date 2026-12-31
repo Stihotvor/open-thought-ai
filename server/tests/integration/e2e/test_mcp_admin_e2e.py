@@ -1,12 +1,7 @@
 """An MCP server from the web page to a voice turn: add, check, allow, restart, use, remove."""
 
 import re
-import threading
-from collections.abc import Iterator
 
-import pytest
-import uvicorn
-from mcp_fakes import build_fake, free_port
 from sqlalchemy import text
 
 from ota_server.db.engine import connect
@@ -15,37 +10,6 @@ from .fake_models import FakeModels, ToolRequest
 from .stack import Browser, Stack
 
 OFFERED = re.compile(r'name="allow" value="((\w+):sha256:[0-9a-f]{64})"')
-
-
-class Guarded:
-    """The fake MCP server behind a bearer token."""
-
-    def __init__(self) -> None:
-        self.app = build_fake().streamable_http_app()
-
-    async def __call__(self, scope, receive, send) -> None:  # type: ignore[no-untyped-def]
-        if (
-            scope["type"] == "http"
-            and dict(scope["headers"]).get(b"authorization") != b"Bearer t0k"
-        ):
-            await send({"type": "http.response.start", "status": 401, "headers": []})
-            await send({"type": "http.response.body", "body": b"PRIVATE"})
-            return
-        await self.app(scope, receive, send)
-
-
-@pytest.fixture
-def mcp_url() -> Iterator[str]:
-    port = free_port()
-    config = uvicorn.Config(Guarded(), host="127.0.0.1", port=port, log_level="warning")
-    server = uvicorn.Server(config)
-    thread = threading.Thread(target=server.run)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{port}/mcp"
-    finally:
-        server.should_exit = True
-        thread.join(timeout=10)
 
 
 def add(browser: Browser, url: str) -> str:

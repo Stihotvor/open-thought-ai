@@ -51,6 +51,8 @@ jobs:
         run: curl -sf --retry 30 --retry-delay 1 --retry-all-errors http://localhost:6333/readyz
       - name: Build the backup image
         run: docker build -t ota-backup backup
+      - name: Install Chromium for the browser tests
+        run: cd server && uv run --locked playwright install --with-deps --no-shell chromium
       - name: Integration tests (real Postgres and Qdrant)
         run: cd server && uv run --locked pytest tests/integration --no-cov -p no:cacheprovider
       - name: Migrate CLI up, up, down, up

@@ -231,6 +231,13 @@ def test_clear_prompt_checkbox_and_empty_keeps(env: Env) -> None:
     assert env.db.row["system_prompt"] == ""
 
 
+def test_the_longest_prompt_fits_with_line_breaks_and_any_letters(env: Env) -> None:
+    """2000 characters as a browser posts them: CRLF line breaks, 6 or 12 bytes per letter."""
+    for prompt in (("Кіт спить.\n" * 200)[:2000], "\U0001f600" * 2000):
+        assert post(env, {"system_prompt": prompt.replace("\n", "\r\n")}).status_code == 303
+        assert env.db.row["system_prompt"] == prompt
+
+
 def test_parse_keeps_only_sent_fields() -> None:
     parsed = parse_settings_form(cast(Any, {"language": "uk", "volume": "7"}))
     assert parsed.values() == {"language": "uk", "volume": 7}
