@@ -10,7 +10,7 @@ from ..db.settings import DbSettings
 from ..mcp.config import load_servers
 from . import queries
 from .page_data import Opener, conn_factory, db_settings, env_settings, live_sources, render
-from .views_live import DB_NOT_CONFIGURED, DB_OK, DB_UNAVAILABLE, build_status
+from .views_live import DB_NOT_CONFIGURED, DB_OK, DB_UNAVAILABLE, MEMORY_OFF, build_status
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -45,5 +45,6 @@ def status(
             *getattr(request.app.state, "mcp_managed", ()),
         ],
         live_sources(request),
+        getattr(getattr(request.app.state, "memory", None), "state", MEMORY_OFF),
     )
     return render(request, "status.html", "Status", view=view)

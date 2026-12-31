@@ -10,12 +10,14 @@ from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI
 
+from .agent import LANGUAGE_NAMES
 from .config import ENV_FILE, Settings, get_settings, model_env
 from .db.check import RevisionMismatchError, check_startup
 from .db.history_write import HistoryStore
+from .db.retention import memory_days
 from .db.settings import DbSettings
 from .db.voice_settings import VoiceSettings, VoiceSettingsError, load_voice_settings
-from .endpoints import ConfigError, voice_roles
+from .endpoints import EMBEDDINGS, ConfigError, voice_roles
 from .gateway import router
 from .hub.token_holder import TokenHolder, load_token_hash
 from .logsetup import configure_logging, load_log_settings
@@ -26,6 +28,8 @@ from .mcp.policy import SafeConnectionPolicy
 from .mcp.registry import McpRegistry
 from .mcp.source import McpSource
 from .mcp.toolfilter import HashToolFilter
+from .memory.service import Memory
+from .memory.store import QdrantStore, load_qdrant
 from .pipeline import VoicePipeline, resolve_voice
 from .providers import ModelClient, make_http_client
 from .registry_sync_loop import build_records, registry_sync_loop
@@ -39,6 +43,18 @@ from .web.auth_deps import write_failure_summaries
 log = logging.getLogger(__name__)
 
 
+def build_memory(settings: Settings, language: str, client: ModelClient) -> Memory | None:
+    """The long-term memory, or None without OTA_QDRANT_URL."""
+    config = load_qdrant(model_env())
+    if config is None:
+        return None
+    if EMBEDDINGS not in client.roles:
+        raise ConfigError("OTA_QDRANT_URL needs OTA_EMBEDDINGS_MODEL")
+    store = QdrantStore(config, client.http, settings.device_id, client.roles[EMBEDDINGS].model)
+    now = partial(datetime.now, ZoneInfo(settings.timezone))
+    return Memory(client, store, LANGUAGE_NAMES[language], idle_s=settings.memory_idle_s, now=now)
+
+
 async def start_reply_source(
     settings: Settings, voice: VoiceSettings, stack: AsyncExitStack
 ) -> ReplySource:
@@ -47,13 +63,15 @@ async def start_reply_source(
         return echo
     roles = voice_roles(model_env(), voice.language)
     http = await stack.enter_async_context(make_http_client())
+    client = ModelClient(roles, http)
     return VoicePipeline(
-        ModelClient(roles, http),
+        client,
         voice.language,
         resolve_voice(settings, voice),
         voice.system_prompt,
         deadline_s=settings.turn_deadline_s,
         now=partial(datetime.now, ZoneInfo(settings.timezone)),
+        memory=build_memory(settings, voice.language, client),
     )
 
 
@@ -150,7 +168,12 @@ async def run_services(application: FastAPI) -> AsyncIterator[None]:
     async with AsyncExitStack() as stack:
         await stack.enter_async_context(retention_task(db_settings))
         await stack.enter_async_context(audit_summary_task(application))
-        application.state.reply_source = await start_reply_source(settings, voice, stack)
+        source = await start_reply_source(settings, voice, stack)
+        application.state.reply_source = source
+        memory = source.memory if isinstance(source, VoicePipeline) else None
+        application.state.memory = memory  # memory.clear() forgets everything
+        if memory is not None:
+            await stack.enter_async_context(memory.running(partial(memory_days, db_settings)))
         managed = await asyncio.to_thread(
             load_managed, db_settings, load_servers(settings.mcp_servers_file)
         )

@@ -14,7 +14,7 @@ Hours are human hours with AI help (estimates).
 | M5 | Web UI + Postgres | Settings, MCP servers, tools, history, retention in UI | 6–12 |
 | M6 | Hardening | Abort ≤ 300 ms, 24 h soak, CI green, heap ≥ 40 KB, live latency p50 ≤ 5 s | 8–15 |
 | M6.5 | First manual test | Compose stack, forms, flasher and local models built. The owner runs the manual tests | 4–8 |
-| M7 | Later | Qdrant memory, server wake word, public `wss://` | 6–12 |
+| M7 | Later | Qdrant memory (built, see [guide](guides/memory.md)), server wake word, public `wss://` | 6–12 |
 
 Total M0–M6: 54–101 h.
 

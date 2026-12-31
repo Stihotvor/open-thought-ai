@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 STAGES = (
     "vad",
     "stt",
+    "memory",
     "chat_first_sentence",
     "chat_full",
     "tts1",

@@ -4,6 +4,7 @@ One delete path for the CLI and the server loop. One direct connection per run. 
 is in batch_loop.py. Never logs the URL or any conversation text.
 """
 
+import contextlib
 import logging
 from typing import Any
 
@@ -23,7 +24,9 @@ from ota_server.db.settings import DbSettings
 
 log = logging.getLogger(__name__)
 
-__all__ = ["RetentionResult", "run_retention"]
+__all__ = ["RetentionResult", "memory_days", "run_retention"]
+
+DEFAULT_MEMORY_DAYS = 365  # equal to the column default of migration 0001
 
 AGE = "coalesce(ended_at, started_at)"  # exactly the index expression
 OLD = f"{AGE} < :cutoff"  # strict: a row at the cutoff stays
@@ -38,6 +41,15 @@ DELETE_SQL = (
     "SELECT id FROM conversation WHERE coalesce(ended_at, started_at) < :cutoff "
     "ORDER BY coalesce(ended_at, started_at) LIMIT :batch FOR UPDATE SKIP LOCKED)"
 )
+
+
+def memory_days(settings: DbSettings) -> int:
+    """memory_retention_days now: the default without a database. Blocking."""
+    if settings.database_url is None:
+        return DEFAULT_MEMORY_DAYS
+    with contextlib.closing(_connect(settings)) as connection:
+        sql = "SELECT memory_retention_days FROM settings"
+        return int(connection.execute(text(sql)).scalar_one())
 
 
 def _rowcount(result: Any) -> int:

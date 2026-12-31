@@ -23,6 +23,7 @@ def test_stages_is_complete() -> None:
     assert STAGES == (
         "vad",
         "stt",
+        "memory",
         "chat_first_sentence",
         "chat_full",
         "tts1",

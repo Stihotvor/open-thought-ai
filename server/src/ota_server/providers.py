@@ -18,13 +18,13 @@ import contextlib
 import json
 import logging
 import math
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
 
-from .endpoints import CHAT, STT, TTS, ConfigError, RoleConfig
+from .endpoints import CHAT, EMBEDDINGS, STT, TTS, ConfigError, RoleConfig
 from .ratelimit import (
     TURN_DEADLINE,
     DeadlineExceeded,
@@ -140,6 +140,18 @@ def _sse_data(line: str) -> str | None:
     if not line.startswith(SSE_PREFIX):
         return None
     return line.removeprefix(SSE_PREFIX).removeprefix(" ")
+
+
+def _vectors(body: bytes, count: int) -> list[list[float]]:
+    """The vectors of an embeddings response, in the order of the input, all of one size."""
+    try:
+        items = sorted(json.loads(body)["data"], key=lambda item: item["index"])
+        vectors = [[float(x) for x in item["embedding"]] for item in items]
+    except (ValueError, LookupError, TypeError, RecursionError):
+        raise ProviderError(EMBEDDINGS) from None
+    if len(vectors) != count or len({len(v) for v in vectors}) != 1 or not vectors[0]:
+        raise ProviderError(EMBEDDINGS)
+    return vectors
 
 
 @dataclass(frozen=True)
@@ -414,6 +426,11 @@ class ModelClient:
             "response_format": WAV_FORMAT,
         }
         return _tts_audio(await self._post(TTS, "/audio/speech", budget, json=body))
+
+    async def embed(self, texts: Sequence[str], budget: TurnBudget) -> list[list[float]]:
+        """One vector per text."""
+        body = {"model": self._role(EMBEDDINGS).model, "input": list(texts)}
+        return _vectors(await self._post(EMBEDDINGS, "/embeddings", budget, json=body), len(texts))
 
     async def chat(self, messages: list[dict[str, Any]], budget: TurnBudget) -> AsyncGenerator[str]:
         """Stream text deltas. A 429 is retried only before the first byte arrives.

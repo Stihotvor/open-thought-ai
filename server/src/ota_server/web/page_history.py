@@ -3,6 +3,7 @@
 POST /history/forget is "Forget everything" (docs/data-model.md, Retention and deletion).
 """
 
+import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -12,6 +13,8 @@ from starlette.responses import RedirectResponse, Response
 
 from .. import gateway
 from ..db.settings import DbSettings
+from ..memory.service import Memory
+from ..memory.store import StoreError
 from ..pipeline import VoicePipeline
 from . import queries, views
 from .auth_deps import read_form
@@ -19,6 +22,8 @@ from .page_data import Opener, conn_factory, db_settings, read, render
 from .writes import dangerous_deps, write_transaction
 
 router = APIRouter()
+log = logging.getLogger(__name__)
+FACTS_LEFT = "Conversations deleted, but long-term memory was not. Try again later."
 
 
 @router.get("/history")
@@ -85,12 +90,24 @@ def erase(request: Request) -> None:
         detail["deleted"] = queries.delete_history(conn)
 
 
+async def clear_facts(memory: Memory | None) -> bool:
+    """Empty the long-term memory. False when Qdrant did not delete the facts."""
+    try:
+        if memory is not None:
+            await memory.clear()
+        return True
+    except StoreError as exc:
+        log.error("memory clear failed (%s)", type(exc).__name__)
+        return False
+
+
 @router.post("/history/forget", dependencies=dangerous_deps)
 async def forget_everything(request: Request) -> Response:
     """Delete all history: what the server holds in memory, then the database.
 
     Memory goes first, so that no turn from before the click is saved after the delete. When
-    the delete fails, the page answers 503 and only the memory is cleared.
+    the delete fails, the page answers 503 and only the memory is cleared. When Qdrant fails,
+    the history goes anyway and the page answers 503 to say that the facts are still there.
     """
     if (await read_form(request)).get("confirm") != "yes":
         raise HTTPException(status_code=422, detail="Tick the box to confirm")
@@ -98,5 +115,8 @@ async def forget_everything(request: Request) -> Response:
     source = getattr(request.app.state, "reply_source", None)
     if isinstance(source, VoicePipeline):
         source.unspoken.drop()  # the text that "continue" would speak
+    facts_left = not await clear_facts(getattr(request.app.state, "memory", None))
     await run_in_threadpool(erase, request)
+    if facts_left:
+        raise HTTPException(status_code=503, detail=FACTS_LEFT)
     return RedirectResponse("/history", status_code=303)

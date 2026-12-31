@@ -202,8 +202,7 @@ def test_settings_labels(fakes: Fakes) -> None:
     assert "not used yet" not in rows["voice"]
     assert "db" in rows["language"] and "db" in rows["volume"]
     assert "not used yet" not in rows["speech_cap_s"]
-    assert "not used yet" in rows["memory_retention_days"]
-    assert text.count("not used yet") == 1
+    assert "not used yet" not in text
     assert "Changes apply after a server restart." in text
     assert text.count(">db<") == 7
 

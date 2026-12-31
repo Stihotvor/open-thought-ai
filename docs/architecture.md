@@ -63,7 +63,8 @@ flowchart LR
 | `providers` | Thin OpenAI-client wrappers for STT, LLM, TTS, embeddings (base URL per role). TTS output is decoded and resampled to PCM 16 kHz s16le. A token bucket per endpoint limits the call rate. Each call has a timeout, and each turn has a hard deadline. A 429 gets a short backoff, then the turn ends with `rate_limited`. |
 | `agent` | Prompt, history, tool loop, speech cap (default 60 s), "continue". |
 | `mcp_hub` | MCP client sessions; fixed device tools + external tools, namespaced; enforces `confirm`, schema hash, SSRF checks, 4 calls/turn. |
-| `store` | Postgres repositories (history, settings, MCP servers, tools). Qdrant memory. |
+| `store` | Postgres repositories (history, settings, MCP servers, tools). |
+| `memory` | Long-term memory in Qdrant: learns facts in quiet times, recalls them before a chat call, purge, reindex. |
 | `web` | FastAPI + Jinja + HTMX pages: status, settings, MCP servers, tools, history. |
 
 Design patterns: Adapter (`providers`, device tool proxy as an MCP tool source), State (`app_state`, turn pipeline), Repository (`store`).

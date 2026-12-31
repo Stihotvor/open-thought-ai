@@ -110,10 +110,11 @@ def test_settings_view_holds_no_secret(monkeypatch: pytest.MonkeyPatch) -> None:
         "system_prompt",
         "volume",
         "retention_days",
+        "memory_retention_days",
         "speech_cap_s",
     ]
     unused = [i.name for i in view.items if i.status == "not used yet"]
-    assert unused == ["memory_retention_days"]
+    assert unused == []
     assert all(i.status == "used" for i in view.items if i.source == "env")
     assert "pipeline" in [i.name for i in view.items]
     assert {i.source for i in view.items} == {"env", "db"}

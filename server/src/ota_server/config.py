@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     pipeline: Literal["echo", "voice"] = "echo"
     # Chat memory: the last N turns of one device connection, in memory only. 0 turns it off.
     history_turns: int = Field(default=15, ge=0, le=100)
+    # Long-term memory (on with OTA_QDRANT_URL): seconds without a turn before it learns.
+    memory_idle_s: float = Field(default=60, ge=0, le=3600)
     # Local time for the assistant: an IANA name, for example Europe/Warsaw.
     timezone: str = "UTC"
     # External MCP servers: path to a JSON list of servers (mcp/config.py). Empty means none.

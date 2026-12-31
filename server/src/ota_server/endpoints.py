@@ -78,7 +78,8 @@ def _is_loopback(host: str) -> bool:
     return host == "localhost" or (ip is not None and ip.is_loopback)
 
 
-def _check_url(role: str, url: str, allow_insecure: bool) -> None:
+def check_url(role: str, url: str, allow_insecure: bool) -> None:
+    """Raise ConfigError when a key must not be sent to this URL."""
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ConfigError(f"{role}: base URL must be http(s)://host")
@@ -134,7 +135,7 @@ def load_roles(env: Mapping[str, str]) -> dict[str, RoleConfig]:
             url, key = default_url, own_key or default_key
         if not url:
             raise ConfigError(f"{role}: no base URL")
-        _check_url(role, url, allow_insecure)
+        check_url(role, url, allow_insecure)
         if not key.isascii() or not key.isprintable() or " " in key:
             raise ConfigError(f"{role}: key must be printable ASCII without spaces")
         if not key and not _is_loopback(_host(url)):

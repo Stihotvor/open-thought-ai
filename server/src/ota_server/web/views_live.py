@@ -20,6 +20,7 @@ DB_UNAVAILABLE = "unavailable"
 DB_NOT_CONFIGURED = "not configured"
 CONNECTED = "connected"
 NOT_CONNECTED = "not connected"
+MEMORY_OFF = "off"
 
 
 def package_version() -> str:
@@ -37,13 +38,20 @@ class StatusView:
     live_servers: int
     tool_count: int
     version: str
+    memory: str = MEMORY_OFF
 
 
 def build_status(
-    pipeline: str, database: str, configs: Sequence[McpServerConfig], sources: Sequence[LiveSource]
+    pipeline: str,
+    database: str,
+    configs: Sequence[McpServerConfig],
+    sources: Sequence[LiveSource],
+    memory: str = MEMORY_OFF,
 ) -> StatusView:
     tools = sum(len(source.specs()) for source in sources)
-    return StatusView(pipeline, database, len(configs), len(sources), tools, package_version())
+    return StatusView(
+        pipeline, database, len(configs), len(sources), tools, package_version(), memory
+    )
 
 
 @dataclass(frozen=True)

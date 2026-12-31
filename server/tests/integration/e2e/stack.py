@@ -94,6 +94,12 @@ class Stack:
         self.stop()
         self.start()
 
+    def reindex(self) -> None:
+        """Run ota-memory-reindex with the settings of the server."""
+        code = "import sys; from ota_server.memory.reindex_cli import main; sys.exit(main([]))"
+        command = [sys.executable, "-c", code]
+        subprocess.run(command, cwd=self.folder, env=self.environment(), check=True)  # noqa: S603
+
     def log(self) -> str:
         return self.log_file.read_text()
 

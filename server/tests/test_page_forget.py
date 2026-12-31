@@ -13,6 +13,7 @@ from ota_server import gateway
 from ota_server.config import Settings
 from ota_server.db.settings import DbSettings
 from ota_server.main import create_app
+from ota_server.memory.store import StoreError
 from ota_server.web import writes
 from ota_server.web.auth_audit import AuditWriter
 from ota_server.web.auth_deps import require_session
@@ -57,6 +58,18 @@ class FakeSession:
 
     async def forget(self) -> None:
         self.db.steps.append("memory")
+
+
+class FakeFacts:
+    """The long-term memory."""
+
+    def __init__(self, db: FakeDb, fail: bool = False) -> None:
+        self.db, self.fail = db, fail
+
+    async def clear(self) -> None:
+        self.db.steps.append("facts")
+        if self.fail:
+            raise StoreError("down")
 
 
 class Env:
@@ -122,3 +135,17 @@ def test_an_audit_failure_rolls_the_delete_back(env: Env) -> None:
     env.db.fail_audit = True
     assert env.post(**GOOD).status_code == 503
     assert env.db.steps[-1] == "rollback" and "commit" not in env.db.steps
+
+
+def test_long_term_memory_is_cleared_too(env: Env) -> None:
+    env.app.state.memory = FakeFacts(env.db)
+    assert env.post(**GOOD).status_code == 303
+    assert env.db.steps == ["memory", "facts", "DELETE FROM conversation", "commit"]
+
+
+def test_facts_that_stay_are_not_reported_as_forgotten(env: Env) -> None:
+    env.app.state.memory = FakeFacts(env.db, fail=True)
+    response = env.post(**GOOD)
+    assert response.status_code == 503
+    assert "long-term memory was not" in response.text
+    assert env.db.steps[-2:] == ["DELETE FROM conversation", "commit"]

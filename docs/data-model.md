@@ -110,19 +110,24 @@ erDiagram
   - Error 23503 (foreign key violation) can occur only on the side that inserts a turn (READ COMMITTED): the insert waits for the delete of its conversation and then fails. The delete itself cannot raise it, because turns go by cascade. The turn writer handles this error: it stores the turn in a new conversation.
 - Audit phase: after the conversation phase, the job calls `purge_admin_audit` for `admin_audit`. The 30 day floor holds whatever the setting says. One run does at most 200 batches. `ota-retention --dry-run` counts the rows and deletes nothing.
 - Accepted risk: the app role can UPDATE `settings`, so a thief can lower `audit_retention_days` to 30 and call the function. Rows older than 30 days then go. Rows younger than 30 days stay. Each purge now leaves an `audit_purge` row and the job logs a warning when the days change, so the attack is no longer silent. Option (b2) in `docs/design/audit-retention/decision.md` removes this risk.
-- Qdrant purge (points with `created_at < now() - memory_retention_days`, payload index on `created_at`): **deferred**. The job does not touch Qdrant yet.
-- `source_turn_id` in Qdrant payload is display-only; it may point to a deleted turn.
+- Memory facts older than `memory_retention_days` are deleted by the server, 60 s after its start and then once a day (index on `created_at`). `ota-retention` does not touch Qdrant.
 - UI action "Forget everything" (History page, `POST /history/forget`), after the admin password:
   - It deletes every conversation, and the turns by cascade, in one transaction with a `history_deleted` audit row. It uses DELETE, not TRUNCATE: the app role has no TRUNCATE right.
   - Before the delete, the server clears the chat memory of the connected device, the turns that wait for the database and the text kept for "continue". So no turn from before the click comes back. A reply that plays at that moment plays on, but is not stored.
   - When the delete fails, the page answers 503. The database rows stay, but the chat memory is already cleared.
   - Database backups made earlier still hold the history.
-  - Long-term memory (Qdrant) is not built yet. When it is, this action must delete its collection too.
+  - It also deletes all Qdrant collections of this device and the words that wait to be learned. A turn that runs at that moment teaches nothing.
+  - When Qdrant does not answer, the conversations are deleted anyway and the page answers 503 with a text that says the long-term memory is still there. Send the form again when Qdrant is back.
+  - With long-term memory turned off (no `OTA_QDRANT_URL`), the server cannot reach Qdrant, so facts from before stay there.
 - Tools not seen for 30 days are shown as stale; the admin deletes them.
 
 ## Memory (Qdrant)
-- Facts only from **user** turns, never from tool output.
-- One pinned embedding model, no provider fallback for embeddings. Collection name carries the model tag. Startup checks `dim` and model against a `memory_meta` row; mismatch → memory disabled, UI warning. Reindex script for a model change.
+- Off without `OTA_QDRANT_URL`. Guide: `docs/guides/memory.md`. Needs Qdrant 1.10 or newer.
+- Facts only from **user** turns, never from a reply or from tool output. After `OTA_MEMORY_IDLE_S` seconds (default 60) without a turn, the chat model reads all that the user said since the last time and answers with short facts, one per line. Words that are not learned yet are lost on a restart. An answer to a confirmation question and "continue" are not read.
+- One point per fact: a vector and the payload `text` and `created_at`. The id comes from the text, so the same fact is stored once, with its newest date. A changed fact is a new point: the chat model gets the dates and is told that the newest is right.
+- Before each chat call the server embeds the question and adds the 5 nearest facts to the newest user message. This takes at most 2 s. A failure means no facts for that turn.
+- One pinned embedding model, no provider fallback for embeddings. The collection name carries the model tag and the collection holds the vector size, so no `memory_meta` table is needed. The server checks both at startup. A collection of another model or another size turns the memory off, with an error in the log and a line on the Status page. `ota-memory-reindex` moves the facts to the new model.
+- `Memory.clear()` deletes all memory collections of the device and the words that are not learned yet.
 
 ## Redis
 Not used in the MVP. Pending "continue" text and confirm state live in server memory (one device per instance). Removed from required services.
