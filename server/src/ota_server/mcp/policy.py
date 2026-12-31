@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 from ota_server.mcp.config import McpServerConfig
 from ota_server.mcp.hooks import ConnectionDenied
-from ota_server.mcp.ssrf import Resolver, check_host, default_resolver, plain_http_allowed
+from ota_server.mcp.ssrf import HostBlocked, Resolver, check_url, default_resolver, vetted_ips
 
 log = logging.getLogger(__name__)
 
@@ -39,21 +39,22 @@ class SafeConnectionPolicy:
         """
         if config.transport == "stdio":
             return {}
-        parts = urlsplit(config.url)
-        host = (parts.hostname or "").lower()
-        reason = self._scheme_reason(parts.scheme, host)
-        if reason is None:
-            reason = await check_host(host, self._allowed, self._resolver)
+        host = _host(config)
+        reason = await check_url(config.url, self._allowed, self._resolver)
         if reason is not None:
             self._deny(config, host, reason)
         return self._headers(config, host, self._environ())
 
-    def _scheme_reason(self, scheme: str, host: str) -> str | None:
-        if scheme == "https":
-            return None
-        if scheme == "http" and plain_http_allowed(host, self._allowed):
-            return None
-        return "http needs https"
+    async def addresses(self, config: McpServerConfig) -> list[str] | None:
+        """The checked IPs the client must connect to, or None for an allowlisted host.
+
+        Raise ConnectionDenied (logged) when the host now has a blocked address.
+        """
+        host = _host(config)
+        try:
+            return await vetted_ips(host, self._allowed, self._resolver)
+        except HostBlocked as exc:
+            self._deny(config, host, str(exc))
 
     def _headers(
         self, config: McpServerConfig, host: str, environ: Mapping[str, str]
@@ -70,3 +71,7 @@ class SafeConnectionPolicy:
     def _deny(config: McpServerConfig, host: str, reason: str) -> NoReturn:
         log.warning("mcp %s: connection denied (host %s): %s", config.name, host, reason)
         raise ConnectionDenied(reason)
+
+
+def _host(config: McpServerConfig) -> str:
+    return (urlsplit(config.url).hostname or "").lower()
