@@ -35,7 +35,7 @@ Threat model: a home LAN with guests and IoT devices, family members including c
 - Jinja autoescape on, no `|safe`. CSP and security headers (`form-action 'self'`).
 - Re-enter the password for dangerous actions (`require_recent_auth`, valid 5 minutes). Today this covers regenerate token, delete stale tool and forget everything. The forms to add an MCP server, change secret headers and disable `confirm` do not exist yet.
 - Write routes: the settings form, regenerate token, delete stale tool and forget everything. Each needs a session, a CSRF token and a matching `Origin`. A test fails when a write route lacks CSRF. Each write and its audit row share one transaction. When the audit insert fails, the write rolls back and the page answers 503.
-- Audit log table `admin_audit` for login, logout, lockout, re-auth, CSRF rejections, `settings_changed`, `token_regenerated`, `tool_deleted`, `admin_unlocked` and `history_deleted`. The detail holds fixed keys only (changed column names, tool id, number of deleted conversations), never a value. Without a database, login events go to the server log. Write forms fail closed when the audit insert fails.
+- Audit log table `admin_audit` for login, logout, lockout, re-auth, CSRF rejections, `settings_changed`, `token_regenerated`, `tool_deleted`, `admin_unlocked` and `history_deleted`. The detail holds fixed keys only (changed column names, tool id, number of deleted conversations), never a value. Without a database, login events go to the server log. Write forms fail closed when the audit insert fails. Failed logins, failed re-auths and per-address lockouts get at most 20 rows each per 15 minutes. The server counts the rest and writes one summary row with the count, so a flood cannot fill the table and stays visible.
 - Flasher page: `/flasher` needs a login and has its own CSP (`default-src 'none'`, `script-src 'self'`, `style-src 'self'`, `connect-src 'self'`). `/firmware/<name>` serves only `manifest.json` and `merged.bin` after login. The vendored flasher script needs no `unsafe-inline` in Chrome and Edge. Its log console may lose some styling. We have not run it in a real browser.
 - The peer allowlist from #35 stays the first check.
 
@@ -53,11 +53,12 @@ Threat model: a home LAN with guests and IoT devices, family members including c
   - Device tools: `set_volume` needs a spoken yes. `set_face` and `get_status` do not.
   - The yes match is exact and has no LLM. The LLM cannot answer for the user.
   - Accepted risk: anyone in earshot can say "yes".
-- SSRF: MCP URLs only `http`/`https`. The hub resolves DNS and checks the IP on save, on connect and on each reconnect. It blocks loopback, link-local, metadata ranges and compose service names, except hosts on an explicit allowlist (for example the n8n host).
+- SSRF: MCP URLs only `http`/`https`. The hub resolves DNS and checks the IP on connect and on each reconnect. It blocks loopback, link-local, private, metadata and other non-public addresses and compose service names, except hosts on an explicit allowlist (for example the n8n host).
   - The allowlist is `OTA_MCP_ALLOWED_HOSTS`. It is a comma-separated list of hosts. The default is empty.
   - `http` is allowed only to a loopback host or an allowlisted host. Other hosts must use `https`.
   - No redirects. A redirect makes the connect or the call fail.
-- Accepted risk: DNS rebinding. The hub resolves the host, and the HTTP client resolves it again at connect. A hostile DNS server can return a safe IP first and a blocked IP second. Follow-up: an httpcore backend that connects only to the vetted IP.
+  - DNS rebinding: the HTTP client connects only to the addresses that passed the check, and does not look the name up again. TLS still checks the certificate against the name in the URL. An allowlisted host has no IP check, so its name must come from a DNS you trust.
+  - The rules are in `server/src/ota_server/mcp/ssrf.py`. Code that saves an MCP server must call `check_url` from there.
 - Secret headers reference only `MCP_SECRET_*` env names, each bound to one host. The `headers` map in the servers file is header name to env name, for example `"Authorization": "MCP_SECRET_N8N"`. The file never holds the secret value.
   - One `MCP_SECRET_*` name is in one entry only. A second entry with the same name is rejected.
   - If the variable is not set, the server is denied. Other servers still start.

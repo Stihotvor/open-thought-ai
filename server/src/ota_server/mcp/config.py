@@ -12,9 +12,9 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, TypeGuard
-from urllib.parse import urlsplit
 
 from ota_server.hub.types import SEP, TOOL_NAME
+from ota_server.mcp.ssrf import parse_url
 
 log = logging.getLogger(__name__)
 
@@ -121,7 +121,8 @@ def _parse_entry(entry: Any) -> McpServerConfig:
     if transport in REMOTE:
         if "env" in entry:
             raise ValueError("env is allowed for stdio only")
-        url = _check_url(entry.get("url"))
+        url = str(entry.get("url"))
+        parse_url(entry.get("url"))
         return McpServerConfig(
             name,
             transport,
@@ -160,22 +161,6 @@ def _check_timeout(value: Any) -> float:
     if not MIN_TIMEOUT <= value <= MAX_TIMEOUT:
         raise ValueError(f"timeout must be {MIN_TIMEOUT:g} to {MAX_TIMEOUT:g} seconds")
     return float(value)
-
-
-def _check_url(url: Any) -> str:
-    if not isinstance(url, str):
-        raise ValueError("url is required for http and sse")
-    try:
-        parts = urlsplit(url)
-    except ValueError as exc:
-        raise ValueError("url is not valid") from exc
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise ValueError("url must be http or https with a host")
-    if parts.username is not None or parts.password is not None:
-        raise ValueError("url must not hold user info")
-    if parts.query:
-        raise ValueError("url must not hold a query string")
-    return url
 
 
 def _check_stdio(entry: dict[str, Any]) -> tuple[str, list[str], dict[str, str]]:

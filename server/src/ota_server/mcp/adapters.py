@@ -14,8 +14,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from functools import partial
 from typing import Any
 
 import anyio
@@ -42,6 +43,7 @@ from mcp.types import (
 
 from ota_server.mcp.config import McpServerConfig
 from ota_server.mcp.hooks import ConnectionPolicy
+from ota_server.mcp.pinning import Pin, PinnedTransport
 from ota_server.mcp.port import RawResult, RawTool, Verifier
 
 log = logging.getLogger(__name__)
@@ -65,6 +67,8 @@ Streams = tuple[
     MemoryObjectReceiveStream[SessionMessage | Exception], MemoryObjectSendStream[SessionMessage]
 ]
 TransportFactory = Callable[[McpServerConfig, dict[str, str]], AbstractAsyncContextManager[Streams]]
+# The checked IPs of a server, or None to connect by name (SafeConnectionPolicy.addresses).
+Addresses = Callable[[McpServerConfig], Awaitable[list[str] | None]]
 
 
 class RedirectBlocked(Exception):
@@ -95,10 +99,15 @@ def guarded_client(
     headers: dict[str, str] | None = None,
     timeout: httpx.Timeout | None = None,
     auth: httpx.Auth | None = None,
+    pin: Pin | None = None,
 ) -> httpx.AsyncClient:
-    """An McpHttpClientFactory: the SDK default client, but every 3xx raises (D6)."""
+    """An McpHttpClientFactory: the SDK default client, but every 3xx raises (D6). With pin,
+    it connects only to the pinned IPs."""
+    inner: httpx.AsyncBaseTransport = httpx.AsyncHTTPTransport()
+    if pin is not None:
+        inner = PinnedTransport(inner, pin)
     return httpx.AsyncClient(
-        transport=NoRedirectTransport(httpx.AsyncHTTPTransport()),
+        transport=NoRedirectTransport(inner),
         follow_redirects=False,
         headers=headers,
         timeout=timeout or httpx.Timeout(MCP_DEFAULT_TIMEOUT, read=MCP_DEFAULT_SSE_READ_TIMEOUT),
@@ -107,25 +116,44 @@ def guarded_client(
 
 
 @asynccontextmanager
-async def _http_transport(url: str, headers: dict[str, str]) -> AsyncIterator[Streams]:
+async def _http_transport(
+    url: str, headers: dict[str, str], pin: Pin | None
+) -> AsyncIterator[Streams]:
     async with (
-        guarded_client(headers=headers) as client,
+        guarded_client(headers=headers, pin=pin) as client,
         streamable_http_client(url, http_client=client) as (read, write, _),
     ):
         yield read, write
 
 
 def sdk_transport(
-    config: McpServerConfig, headers: dict[str, str]
+    config: McpServerConfig, headers: dict[str, str], pin: Pin | None = None
 ) -> AbstractAsyncContextManager[Streams]:
-    """The real SDK transport for config. Headers go to http and sse only (D11)."""
+    """The real SDK transport for config. Headers and pin go to http and sse only (D11)."""
     if config.transport == "http":
-        return _http_transport(config.url, headers)
+        return _http_transport(config.url, headers, pin)
     if config.transport == "sse":
-        return sse_client(config.url, headers=headers, httpx_client_factory=guarded_client)
+        client = partial(guarded_client, pin=pin)
+        return sse_client(config.url, headers=headers, httpx_client_factory=client)
     # stdio: the SDK merges get_default_environment() with config.env (D9, T7).
     params = StdioServerParameters(command=config.command, args=config.args, env=config.env)
     return stdio_client(params)
+
+
+def pinned_transport(addresses: Addresses) -> TransportFactory:
+    """sdk_transport that connects only to the IPs from addresses. It asks once per connect,
+    so a name that changes its IP after the check cannot move the connection (DNS rebinding)."""
+
+    @asynccontextmanager
+    async def factory(config: McpServerConfig, headers: dict[str, str]) -> AsyncIterator[Streams]:
+        pin = None
+        if config.transport != "stdio":
+            ips = await addresses(config)
+            pin = Pin.to(config.url, ips) if ips is not None else None
+        async with sdk_transport(config, headers, pin) as streams:
+            yield streams
+
+    return factory
 
 
 class OwnerGone(ConnectionError):

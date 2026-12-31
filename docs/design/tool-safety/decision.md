@@ -31,7 +31,7 @@ The owner chose Path 1 with the 3xx guard from Path 3 (G1, 2026-11-20).
 - D10: `docs/security.md` and the servers file example are updated to the new `tools`, `headers` and `OTA_MCP_ALLOWED_HOSTS` format.
 
 ## Consequences
-- Accepted risk: DNS rebinding. The policy resolves the host, and httpx resolves it again at connect. A hostile DNS server can return a safe IP first and a blocked IP second. Follow-up: an httpcore backend that connects only to the vetted IP (Path 3).
+- Accepted risk: DNS rebinding. The policy resolves the host, and httpx resolves it again at connect. A hostile DNS server can return a safe IP first and a blocked IP second. Follow-up: an httpcore backend that connects only to the vetted IP (Path 3). Update 2026-12-31: closed by `mcp/pinning.py`, an httpx transport that sends each request to the vetted IP.
 - The owner must copy a hash from the WARNING log into the servers file to approve a tool. A new or changed tool is off until then.
 - `NoRedirectTransport` depends on all SDK requests going through `client.send`. The same-origin 307 test is a tripwire for an SDK bump.
 - Breaking change to the servers file: `tools` is now a map. #28 is not released, so no migration is needed.

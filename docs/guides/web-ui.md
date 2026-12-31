@@ -119,4 +119,16 @@ The server deletes old `admin_audit` rows once a day, after the conversation pha
 There is no UI for it. The owner sets `audit_retention_days` in SQL. The default is 365. The range is 30..3650.
 The SQL function `purge_admin_audit` does the delete. It never removes a row younger than 30 days.
 `ota-retention --dry-run` counts the audit rows that would go and deletes nothing.
-Login failure floods are not capped. A rate limit is a follow-up.
+
+## Failed login floods
+The server limits the audit rows of repeated failed logins. In 15 minutes, each of `login_failed`, `reauth_failed` and the per-address `lockout` gets at most 20 rows of its own.
+The server counts the rest and writes one more row with the same event when the 15 minutes end or the server stops. The detail of that row holds `reason` = `rate_limited`, `count`, `ips` (number of addresses, at most 1024), `since` and `until`. `client_ip` is set when all counted attempts came from one address.
+Each counted attempt also gives a line with its address in the server log. If the server crashes, the count of the current 15 minutes is lost and only these lines stay.
+
+To count all failed logins, add the summaries:
+
+```sql
+SELECT sum(coalesce((detail->>'count')::int, 1)) FROM admin_audit WHERE event = 'login_failed';
+```
+
+Attempts that arrive while a lock holds are refused before the password check. They get no audit row.

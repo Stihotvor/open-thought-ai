@@ -19,6 +19,7 @@ from .endpoints import ConfigError, voice_roles
 from .gateway import router
 from .hub.token_holder import TokenHolder, load_token_hash
 from .logsetup import configure_logging, load_log_settings
+from .mcp.adapters import SdkConnection, pinned_transport
 from .mcp.config import load_servers
 from .mcp.policy import SafeConnectionPolicy
 from .mcp.registry import McpRegistry
@@ -31,6 +32,8 @@ from .reply import ReplySource
 from .retention_loop import retention_loop
 from .session import echo
 from .web import mount_web
+from .web.audit_limit import summary_loop
+from .web.auth_deps import write_failure_summaries
 
 log = logging.getLogger(__name__)
 
@@ -56,12 +59,16 @@ async def start_reply_source(
 async def start_mcp_sources(settings: Settings, stack: AsyncExitStack) -> list[McpSource]:
     """The external MCP servers, shared by all sessions. The stack closes them (D10).
 
-    The policy checks each host and adds the secret headers (D2); the filter admits only
+    The policy checks each host and adds the secret headers (D2), and the client connects only
+    to the addresses that passed the check. The filter admits only
     pinned tools, with the pins from the servers file only (D3)."""
     configs = load_servers(settings.mcp_servers_file)
     policy = SafeConnectionPolicy(settings.allowed_hosts, environ=model_env)
     tool_filter = HashToolFilter({c.name: c.tools for c in configs})
-    return await McpRegistry.start(configs, stack, policy=policy, tool_filter=tool_filter)
+    connect = partial(SdkConnection.open, transport_factory=pinned_transport(policy.addresses))
+    return await McpRegistry.start(
+        configs, stack, policy=policy, tool_filter=tool_filter, connect=connect
+    )
 
 
 @asynccontextmanager
@@ -102,6 +109,22 @@ async def registry_sync_task(
 
 
 @asynccontextmanager
+async def audit_summary_task(application: FastAPI) -> AsyncIterator[None]:
+    """The failed-login summary loop, only with the web pages. Writes what is left on exit."""
+    auth = getattr(application.state, "auth", None)
+    if auth is None:
+        yield
+        return
+    stop = asyncio.Event()
+    task = asyncio.create_task(summary_loop(partial(write_failure_summaries, auth), stop))
+    try:
+        yield
+    finally:
+        stop.set()
+        await task
+
+
+@asynccontextmanager
 async def run_services(application: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()  # fail at startup on missing or invalid settings
     db_settings = DbSettings()  # type: ignore[call-arg]
@@ -122,6 +145,7 @@ async def run_services(application: FastAPI) -> AsyncIterator[None]:
         application.state.history_store = HistoryStore(db_settings)
     async with AsyncExitStack() as stack:
         await stack.enter_async_context(retention_task(db_settings))
+        await stack.enter_async_context(audit_summary_task(application))
         application.state.reply_source = await start_reply_source(settings, voice, stack)
         application.state.mcp_sources = await start_mcp_sources(settings, stack)
         await stack.enter_async_context(registry_sync_task(settings, db_settings, application))

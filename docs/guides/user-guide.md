@@ -9,10 +9,27 @@ Some parts have tests, but nobody has run them live. You confirm them in the fir
 - Model quality on your host. The Qwen3.5 4B model (`unsloth/Qwen3.5-4B-GGUF:Q4_K_M`) answered and called tools correctly in English, Polish and Ukrainian in a short test on a cloud CPU (2026-12-29). It uses about 3.3 GB of its 3.5 GB limit, so do not lower the limit. It is slow: the first sound came 7 to 27 seconds after the question. Turns with a tool and the first turn were the slowest. It sometimes sets a face that nobody asked for.
 - Speaches. The model install, TTS and STT work for English, Polish and Ukrainian (tested 2026-12-17 on CPU). The listening quality of the Polish and Ukrainian voices is not judged. Speech to text with `faster-whisper-small` runs in 8 bits, because 32-bit floats do not fit the 1536 MB limit. It takes about 4 seconds for a short question with the default 1.5 CPU limit (cloud machine, 2026-12-29). A slower host needs more.
 - The web flasher in a real browser. The tests read the vendored script and the page headers. They do not run Chrome or Edge.
-- The firmware on a board. The Docker build runs end to end and the `firmware` service installs `merged.bin`. Nobody has flashed a board.
+- The firmware on a board, in part. The Docker build runs end to end and the `firmware` service installs `merged.bin`. Older versions ran on a board, flashed over USB with the ESP-IDF tools. See "Verified on the board" below.
 - Speed. A 4B model on a CPU is slow. We do not expect the 5 s goal for local chat.
 
 If one of these fails, report it. Do not work around it in silence.
+
+### Verified on the board
+
+| What ran on a board | Date | Source |
+|---|---|---|
+| Server link, push-to-talk and echo, with smooth playback. Minimum free heap 43.5 KB | 2026-11-16 | [delivery plan](../delivery-plan.md), M2 |
+| Confirm flow up to the tool call: the question, the spoken "yes" and one `tool.call`. The board did not answer the call. That fault is fixed since, but the fix has no board run | 2026-11-24 | [PR 76](https://github.com/Stihotvor/open-thought-ai/pull/76) |
+| Start without a display, and Wi-Fi | 2026-12-23 | [PR 132](https://github.com/Stihotvor/open-thought-ai/pull/132) |
+| 10 barge-ins in echo mode, with button events from a temporary firmware | 2026-12-23 | [abort-timing.md](abort-timing.md) |
+
+No board run is recorded for these parts:
+- The device tools (volume, face, status) after the fix of 2026-11-24.
+- The sound of each error code.
+- A barge-in with the real button during a spoken reply.
+- A connected display with the display code of 2026-12-23.
+- A flash with `merged.bin` or the web flasher.
+- Reconnect after a server restart, and the 24 hour soak.
 
 ## Install
 
@@ -229,5 +246,5 @@ The owner runs these tests. The plan lists them in [delivery-plan.md](../deliver
 - Latency: see [latency-run.md](latency-run.md).
 - Fallback: see [litellm-fallback.md](litellm-fallback.md).
 - Confirm flow: see [confirm-test.md](confirm-test.md).
-- Reconnect, server restart and the 24 hour soak.
+- Reconnect, server restart and the 24 hour soak: see [soak-run.md](soak-run.md).
 - Abort timing: see [abort-timing.md](abort-timing.md).
