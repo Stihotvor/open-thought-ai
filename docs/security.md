@@ -53,11 +53,12 @@ Threat model: a home LAN with guests and IoT devices, family members including c
   - Device tools: `set_volume` needs a spoken yes. `set_face` and `get_status` do not.
   - The yes match is exact and has no LLM. The LLM cannot answer for the user.
   - Accepted risk: anyone in earshot can say "yes".
-- SSRF: MCP URLs only `http`/`https`. The hub resolves DNS and checks the IP on save, on connect and on each reconnect. It blocks loopback, link-local, metadata ranges and compose service names, except hosts on an explicit allowlist (for example the n8n host).
+- SSRF: MCP URLs only `http`/`https`. The hub resolves DNS and checks the IP on connect and on each reconnect. It blocks loopback, link-local, private, metadata and other non-public addresses and compose service names, except hosts on an explicit allowlist (for example the n8n host).
   - The allowlist is `OTA_MCP_ALLOWED_HOSTS`. It is a comma-separated list of hosts. The default is empty.
   - `http` is allowed only to a loopback host or an allowlisted host. Other hosts must use `https`.
   - No redirects. A redirect makes the connect or the call fail.
-- Accepted risk: DNS rebinding. The hub resolves the host, and the HTTP client resolves it again at connect. A hostile DNS server can return a safe IP first and a blocked IP second. Follow-up: an httpcore backend that connects only to the vetted IP.
+  - DNS rebinding: the HTTP client connects only to the addresses that passed the check, and does not look the name up again. TLS still checks the certificate against the name in the URL. An allowlisted host has no IP check, so its name must come from a DNS you trust.
+  - The rules are in `server/src/ota_server/mcp/ssrf.py`. Code that saves an MCP server must call `check_url` from there.
 - Secret headers reference only `MCP_SECRET_*` env names, each bound to one host. The `headers` map in the servers file is header name to env name, for example `"Authorization": "MCP_SECRET_N8N"`. The file never holds the secret value.
   - One `MCP_SECRET_*` name is in one entry only. A second entry with the same name is rejected.
   - If the variable is not set, the server is denied. Other servers still start.
