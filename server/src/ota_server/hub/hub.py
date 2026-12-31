@@ -17,6 +17,7 @@ from ota_server.hub.types import (
     CallCtx,
     ToolCall,
     ToolOutcome,
+    ToolResult,
     ToolSource,
     ToolSpec,
     source_name_problem,
@@ -93,7 +94,9 @@ class TurnTools:
             held = gate.pop()  # gone before the run: a second yes runs nothing (T3)
             if held is None or not confirm_text.is_yes(text, language):
                 return confirm_text.cancelled(language)
+            noted = self._ctx.started(held.name)
             outcome = await self._hub._release(held)
+            noted.result = outcome.word
             return confirm_text.done(language) if outcome.ok else confirm_text.failed(language)
         except Exception:
             log.exception("confirmation failed; the held call is dropped")
@@ -146,16 +149,19 @@ class McpHub:
 
     async def run(self, call: ToolCall, ctx: CallCtx) -> ToolOutcome:
         """Run one call through the chain; never raises (except on cancel)."""
+        noted = ctx.started(call.name)
         try:
             outcome = await self._chain(call, ctx)
         except Exception:
             log.exception("tool call %s failed", call.name)
             outcome = ToolOutcome(False, "tool failed", "internal")
+        noted.result = outcome.word
         log.info("tool call %s ok=%s code=%s", call.name, outcome.ok, outcome.code)
         return outcome
 
-    def turn_context(self, turn: int = 0) -> TurnTools:
-        return TurnTools(self, CallCtx(turn=turn))
+    def turn_context(self, turn: int = 0, results: list[ToolResult] | None = None) -> TurnTools:
+        """The tools of one turn. Each call is also noted in results."""
+        return TurnTools(self, CallCtx(turn=turn, results=[] if results is None else results))
 
     async def _release(self, held: Held) -> ToolOutcome:
         """Run a confirmed call: wrap and terminal only. Never raises, except on cancel."""

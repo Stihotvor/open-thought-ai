@@ -43,7 +43,7 @@ from .audio import AudioError, normalize_peak, pcm_to_wav, wav_to_pcm
 from .config import Settings
 from .continuation import UnspokenText, is_continue
 from .db.voice_settings import VoiceSettings
-from .endpoints import TTS
+from .endpoints import CHAT, TTS
 from .hub.types import ToolContext
 from .memory.service import Memory
 from .protocol import TurnError
@@ -138,6 +138,7 @@ class TurnClock:
         self._timer = timer
         self.code = "ok"
         self.latency_ms: int | None = None
+        self.model: str | None = None  # the chat model, once the turn asks it
         self._turn = _safe(timer)
         self._chat = _safe(timer)
         self._spans: dict[str, int] = {}
@@ -388,7 +389,9 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
             stage = "tts1" if index == 0 else None
             pcm = await staged("tts", clock.timed(stage, self.synthesize(chunk, budget)))
             paused = budget.clock()
-            yield ReplyChunk(pcm, chunk, question, used, partial(keep_from, index))
+            clock.first_audio()
+            keep = partial(keep_from, index)
+            yield ReplyChunk(pcm, chunk, question, used, keep, clock.latency_ms, clock.model)
             # The session waits here while the device plays: that time is not TTS work.
             budget.extend(budget.clock() - paused)
         else:
@@ -413,7 +416,6 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
         try:
             async with contextlib.aclosing(turn) as chunks:
                 async for chunk in chunks:
-                    clock.first_audio()
                     yield chunk
         except TurnError as err:
             clock.fail(err.code)
@@ -476,6 +478,7 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
         else:
             self.unspoken.drop()  # "continue" means the newest reply
             facts = await self.recall(text, clock)
+            clock.model = self.client.roles[CHAT].model
             chat = asyncio.create_task(
                 self.read_chat(
                     self.messages(text, history, facts), budget, feed, clock, tools, used

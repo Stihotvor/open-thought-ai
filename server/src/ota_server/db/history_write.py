@@ -3,6 +3,7 @@
 Each write is one transaction on one direct connection, as the app role.
 """
 
+import json
 from uuid import UUID
 
 import psycopg.errors
@@ -15,8 +16,9 @@ from ota_server.reply import PlayedTurn
 
 START_SQL = "INSERT INTO conversation DEFAULT VALUES RETURNING id"
 TURN_SQL = (
-    "INSERT INTO turn (conversation_id, role, content, truncated) "
-    "VALUES (:conversation, :role, :content, :truncated)"
+    "INSERT INTO turn (conversation_id, role, content, truncated, error_code, latency_ms, "
+    "provider_model, tool_calls) VALUES (:conversation, :role, :content, :truncated, :error, "
+    ":latency_ms, :model, CAST(:tools AS jsonb))"
 )
 END_SQL = "UPDATE conversation SET ended_at = now() WHERE id = :conversation"
 
@@ -26,20 +28,30 @@ def _clean(value: str) -> str:
     return value.replace("\x00", "")
 
 
+def _tools(turn: PlayedTurn) -> str | None:
+    """Names and result words as JSON. Never the text that a tool returned."""
+    calls = [{"name": _clean(tool.name), "result": tool.result} for tool in turn.tools]
+    return json.dumps(calls) if calls else None
+
+
+def _rows(turn: PlayedTurn) -> list[dict[str, object]]:
+    """The user row and the assistant row. Only the assistant row has the turn values."""
+    values = {
+        "error": turn.error,
+        "latency_ms": turn.latency_ms,
+        "model": turn.model,
+        "tools": _tools(turn),
+    }
+    question = {"role": "user", "content": _clean(turn.question), "truncated": False}
+    reply = {"role": "assistant", "content": _clean(turn.reply), "truncated": turn.truncated}
+    return [{**question, **dict.fromkeys(values)}, {**reply, **values}]
+
+
 def _insert(connection: Connection, conversation: UUID | None, turn: PlayedTurn) -> UUID:
     if conversation is None:
         conversation = connection.execute(text(START_SQL)).scalar_one()
-    rows = [("user", turn.question, False), ("assistant", turn.reply, turn.truncated)]
-    for role, content, truncated in rows:
-        connection.execute(
-            text(TURN_SQL),
-            {
-                "conversation": conversation,
-                "role": role,
-                "content": _clean(content),
-                "truncated": truncated,
-            },
-        )
+    for row in _rows(turn):
+        connection.execute(text(TURN_SQL), {"conversation": conversation, **row})
     connection.commit()
     return conversation
 

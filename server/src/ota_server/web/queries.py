@@ -46,7 +46,7 @@ DELETE_HISTORY_TIMEOUT_SQL = "SET LOCAL statement_timeout = '30s'"  # years of t
 EXISTS_SQL = "SELECT id FROM conversation WHERE id = CAST(:id AS uuid)"
 TURNS_SQL = (
     f"SELECT id, role, left(content, {CUT + 1}) AS content, truncated AS stored_truncated, "
-    "created_at FROM turn "  # nosec B608
+    "created_at, error_code, latency_ms, provider_model, tool_calls FROM turn "  # nosec B608
     f"WHERE conversation_id = CAST(:id AS uuid) AND id > :after ORDER BY id LIMIT {FETCH}"
 )
 

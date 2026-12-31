@@ -4,7 +4,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple, Protocol
 
-from .hub.types import ToolContext
+from .hub.types import ToolContext, ToolResult
 
 
 @dataclass(frozen=True)
@@ -30,15 +30,33 @@ class ReplyChunk:
     # The session calls it when the speech cap cuts this chunk: the source then keeps the text
     # from this chunk on, for "continue".
     keep_rest: Callable[[], None] | None = field(default=None, compare=False, repr=False)
+    # For the History page: the time to the first audio of the turn, and the chat model
+    # (None: no chat call, for example "continue" or the answer to a confirm question).
+    latency_ms: int | None = field(default=None, compare=False)
+    model: str | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
 class PlayedTurn:
-    """What the device heard of one turn. Truncated: the reply ended before its end."""
+    """What the device heard of one turn. Truncated: the reply ended before its end. A turn
+    that failed before any audio has an empty reply and an error code."""
 
     question: str
     reply: str
     truncated: bool
+    error: str | None = None  # the code of docs/protocol.md
+    latency_ms: int | None = None
+    model: str | None = None
+    tools: tuple[ToolResult, ...] = ()
+
+
+@dataclass
+class TurnNote:
+    """What the session learns about the running turn, for its PlayedTurn."""
+
+    question: str = ""  # set once speech to text is done
+    error: str | None = None
+    tools: list[ToolResult] = field(default_factory=list)
 
 
 class PastTurn(NamedTuple):

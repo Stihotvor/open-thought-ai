@@ -317,3 +317,17 @@ def test_tool_calls_count_toward_the_history_limit(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(pipeline_module, "MAX_HISTORY_CHARS", 10)
     used = ToolUse("c1", "tool", json.dumps({"text": "long"}), "ok")
     assert len(pipeline_for(Endpoint()).messages("q", (PastTurn("q1", "r1", (used,)),))) == 2
+
+
+def test_each_chunk_has_the_response_time_and_the_chat_model() -> None:
+    pipe = pipeline_for(Endpoint(transcript="dalej"))
+
+    async def reply() -> list[ReplyChunk]:
+        return [chunk async for chunk in pipe(SPEECH, ())]
+
+    first, second = asyncio.run(reply())
+    assert first.latency_ms is not None and first.latency_ms == second.latency_ms
+    assert first.model == second.model == pipe.client.roles["chat"].model
+    pipe.unspoken.keep(["Rest."])  # "dalej" (continue) now speaks this text and asks no model
+    [rest] = asyncio.run(reply())
+    assert (rest.latency_ms is not None, rest.model) == (True, None)

@@ -4,7 +4,7 @@ from sqlalchemy import text
 
 from ota_server.db.engine import connect
 
-from .fake_models import FakeModels
+from .fake_models import Failure, FakeModels
 from .stack import Browser, Stack
 
 
@@ -34,6 +34,16 @@ def test_forget_clears_the_database_and_the_memory_of_the_connected_device(
     with connect(server.instance.app) as connection:
         sql = "SELECT detail FROM admin_audit WHERE event = 'history_deleted'"
         assert connection.execute(text(sql)).scalars().all() == [{"deleted": 1}]
+
+
+def test_forget_deletes_failed_turns(server: Stack, models: FakeModels) -> None:
+    models.replies.append(Failure(500))
+    with server.device() as device, server.browser() as browser:
+        browser.login()
+        assert device.ask().end["code"] == "llm_failed"
+        forget(browser)
+    server.stop()
+    assert stored(server) == []
 
 
 def test_a_reply_that_plays_during_forget_is_not_stored(server: Stack, models: FakeModels) -> None:

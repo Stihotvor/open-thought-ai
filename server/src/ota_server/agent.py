@@ -144,8 +144,8 @@ async def run_tools(
         outcome = await tools.run(ToolCall(req.id, req.name, args))
         budget.extend(budget.clock() - started)
         if isinstance(args, dict):
-            result = "ok" if outcome.ok else outcome.code or "failed"
-            used.append(ToolUse(req.id, req.name, json.dumps(args, ensure_ascii=False), result))
+            arguments = json.dumps(args, ensure_ascii=False)
+            used.append(ToolUse(req.id, req.name, arguments, outcome.word))
         results.append({"role": "tool", "tool_call_id": req.id, "content": outcome.text})
     return [call_message(done.calls, text), *results]
 

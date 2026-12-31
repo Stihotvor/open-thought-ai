@@ -196,6 +196,7 @@ def test_qa_046_turn_of_exactly_500_has_no_marker(monkeypatch: pytest.MonkeyPatc
     fake_db(monkeypatch, app, {"open": 0, "closed": 0})
     monkeypatch.setattr(queries, "conversation_exists", lambda _c, _i: True)
     row = {"id": 1, "role": "user", "content": "y" * 500, "stored_truncated": False}
+    row |= dict.fromkeys(("error_code", "latency_ms", "provider_model", "tool_calls"))
     monkeypatch.setattr(queries, "list_turns", lambda _c, _i, _a: [{**row, "created_at": NOW}])
     body = client.get(f"/history/{CONV}").text
     assert "y" * 500 in body
