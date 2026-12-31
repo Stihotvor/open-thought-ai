@@ -192,15 +192,32 @@ def test_missing_csrf_403(env: Env) -> None:
     assert [r["event"] for r in env.db.audit] == ["csrf_rejected"]
 
 
-def test_banner_when_row_newer(env: Env) -> None:
-    env.db.row["updated_at"] = BASE + timedelta(seconds=5)
+def test_banner_names_only_the_values_that_do_not_run(env: Env) -> None:
+    env.db.row.update(volume=70, voice="ola", retention_days=30)
     env.app_state().voice_settings = _loaded(BASE)
-    assert "Restart needed" in env.client_get().text
+    assert "<strong>Restart needed</strong>: voice, volume." in env.client_get().text
 
 
-def test_no_banner_when_equal(env: Env) -> None:
+def test_no_banner_when_the_running_values_are_the_saved_ones(env: Env) -> None:
+    env.db.row.update(retention_days=30, updated_at=BASE + timedelta(seconds=5))
     env.app_state().voice_settings = _loaded(BASE)
     assert "Restart needed" not in env.client_get().text
+
+
+def test_each_save_that_the_form_accepts_is_applied(env: Env) -> None:
+    class Live:
+        volumes: list[int] = []
+
+        async def reload(self) -> None:
+            self.volumes.append(env.db.row["volume"])  # the row is committed by now
+
+    env.app_state().live_settings = Live()
+    post(env, {"volume": "40"})
+    post(env, {"volume": "40"})  # no change: a second save repairs a failed apply
+    post(env, {"volume": "101"})
+    env.db.fail_audit = True
+    assert post(env, {"volume": "20"}).status_code == 503
+    assert Live.volumes == [40, 40]
 
 
 def test_no_change_writes_no_audit(env: Env) -> None:
@@ -263,4 +280,4 @@ def test_update_settings_allowlist_and_changed() -> None:
 def _loaded(updated_at: datetime | None) -> Any:
     from ota_server.db.voice_settings import VoiceSettings
 
-    return VoiceSettings("en", "", "", 50, "db", updated_at)
+    return VoiceSettings("en", "", PROMPT, 50, "db", updated_at)

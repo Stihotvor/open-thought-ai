@@ -1,4 +1,4 @@
-"""The voice keys from the settings row, read once at startup.
+"""The voice keys from the settings row, read at startup and after a save (live_settings.py).
 
 Errors name the key or the exception class only, never a value.
 """

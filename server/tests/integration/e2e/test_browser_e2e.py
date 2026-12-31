@@ -105,7 +105,8 @@ def test_saving_settings(server: Stack, tab: Tab) -> None:
     page.get_by_label("volume").fill("35")
     page.get_by_label("system_prompt").fill(prompt)
     tab.press("Save")
-    expect(page.get_by_text("Restart needed")).to_be_visible()
+    expect(page.get_by_text(f"{MAX_PROMPT_CHARS} characters now")).to_be_visible()  # saved
+    expect(page.get_by_text("Restart needed")).to_have_count(0)  # applied while running
     tab.expect_path("/settings")
     tab.press("Save")  # the form as the page shows it changes nothing
     expect(page.get_by_label("language")).to_have_value("uk")

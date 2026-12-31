@@ -1,6 +1,6 @@
 """The Settings page: env values and the settings row, each with its source (rule 10).
 
-POST /settings edits the row (decision D5). The change applies after a restart.
+POST /settings edits the row (decision D5). A save applies at once (live_settings.py).
 """
 
 from collections.abc import Mapping
@@ -31,11 +31,16 @@ router = APIRouter()
 FORM_FIELDS = ("language", "voice", "volume", "retention_days", "memory_retention_days")
 
 
-def restart_needed(request: Request, row: Mapping[Any, Any] | None) -> bool:
-    """True when the row was saved after the values the server loaded at startup."""
-    loaded = getattr(getattr(request.app.state, "voice_settings", None), "updated_at", None)
-    saved = None if row is None else row.get("updated_at")
-    return loaded is not None and saved is not None and saved > loaded
+LOADED_FIELDS = ("language", "voice", "system_prompt", "volume", "speech_cap_s")
+
+
+def restart_needed(request: Request, row: Mapping[Any, Any] | None) -> list[str]:
+    """The names whose saved value is not the one that runs: a save that could not be applied,
+    or a row edited by hand. The daily purge reads the retention days itself."""
+    running = getattr(request.app.state, "voice_settings", None)
+    if row is None or running is None:
+        return []
+    return [name for name in LOADED_FIELDS if row[name] != getattr(running, name)]
 
 
 def form_values(row: Mapping[Any, Any] | None, submitted: Mapping[str, str]) -> dict[str, str]:
@@ -114,4 +119,7 @@ async def save_settings(
     except HTTPException as exc:
         if exc.status_code != 303:
             raise
+    live = getattr(request.app.state, "live_settings", None)  # absent without the lifespan
+    if live is not None:
+        await live.reload()  # also without a change: a second save repairs a failed one
     return RedirectResponse("/settings", status_code=303)

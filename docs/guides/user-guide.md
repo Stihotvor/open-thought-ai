@@ -135,7 +135,8 @@ Use the token from the setup script. The device shows the token never again.
 ## Settings
 
 Open Settings to change the language, voice, system prompt, volume, retention days and speech cap.
-The server reads these values once at startup. After a change, restart the server: `docker compose restart server`. The page shows "restart needed".
+A saved change needs no restart. The device gets a new volume at once. A new language, voice, system prompt or speech cap applies from your next turn. If you save while the device asks for a yes, answer in the old language.
+If the page shows "Restart needed", the server could not apply the values that it names. Save again, or run `docker compose restart server`.
 The voice setting wins when it is set. When it is empty, the server picks a voice for the language from `OTA_TTS_VOICE_EN`, `OTA_TTS_VOICE_PL` and `OTA_TTS_VOICE_UK`.
 Set them in `.env` to the short Piper voice names, for example `amy`. See [speech-server.md](speech-server.md).
 Each Piper voice is a model of its own, so the voice name alone does not change the voice. `OTA_TTS_MODEL_EN`, `OTA_TTS_MODEL_PL` and `OTA_TTS_MODEL_UK` name the voice model of one language, in place of `OTA_TTS_MODEL`. The setup script writes the Polish and Ukrainian lines.
@@ -215,7 +216,7 @@ To keep the local profile but use another chat model, set `OTA_LOCAL_CHAT_HF` in
 ## Restart after a settings change
 
 Compose reads `.env` when it creates a container. Run `docker compose up -d` after you edit `.env`. A plain `restart` does not read it again.
-For a change from the Settings page, `docker compose restart server` is enough.
+A change from the Settings page needs no restart.
 
 ## Logs
 

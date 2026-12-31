@@ -164,11 +164,11 @@ def test_release_is_private() -> None:
     assert "run" in members
 
 
-def test_hub_language_is_public_and_read_only() -> None:
-    hub = McpHub([CountingSource()], "pl")
+def test_hub_language_changes_for_the_next_question() -> None:
+    hub = McpHub([], "pl")
     assert hub.language == "pl"
-    with pytest.raises(AttributeError):
-        hub.language = "en"  # type: ignore[misc]
+    hub.language = "uk"  # the session sets it between turns (issue #158)
+    assert hub.language == "uk"
 
 
 def test_unknown_language_question_is_english() -> None:

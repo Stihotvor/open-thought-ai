@@ -27,6 +27,8 @@ timing error never breaks a turn.
 
 import asyncio
 import contextlib
+import copy
+import itertools
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from datetime import datetime
@@ -303,6 +305,17 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
         self.timer = timer
         self.unspoken = UnspokenText()
         self.turns = 0  # the id of the latest turn in the turn.latency line
+        self._ids = itertools.count(1)
+
+    def with_voice(
+        self, client: ModelClient, language: str, voice: str, extra: str
+    ) -> "VoicePipeline":
+        """A copy with other settings, for the next turns. An open turn keeps this one."""
+        new = copy.copy(self)  # shares the memory, the turn ids and the unspoken text
+        new.client, new.language, new.voice, new.extra = client, language, voice, extra
+        if language != self.language:
+            new.unspoken = UnspokenText()  # it is in the old language
+        return new
 
     def messages(self, text: str, history: History, facts: str = "") -> list[dict[str, Any]]:
         """The chat input: system prompt, the newest remembered turns that fit in
@@ -392,7 +405,7 @@ class VoicePipeline:  # pylint: disable=too-few-public-methods  # a callable Rep
         tools: ToolContext | None = None,
     ) -> AsyncGenerator[ReplyChunk]:
         """One turn, and its turn.latency line however it ends."""
-        self.turns += 1
+        self.turns = next(self._ids)
         clock = TurnClock(self.turns, self.timer)
         turn = self._turn(pcm, history, notify, clock, tools)
         if self.memory is not None:

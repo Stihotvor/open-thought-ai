@@ -34,21 +34,6 @@ def test_the_menu_links_every_page(server: Stack) -> None:
             assert [link for link in PAGES if f'href="{link}"' not in menu] == [], page
 
 
-def test_saved_settings_reach_the_device_after_a_restart(server: Stack, models: FakeModels) -> None:
-    changes = {"language": "pl", "volume": "35", "voice": "ola", "system_prompt": "Be brief."}
-    with server.browser() as browser:
-        browser.login()
-        assert browser.submit("/settings", "/settings", **changes).status_code == 303
-        assert "Restart needed" in browser.client.get("/settings").text
-    server.restart()
-    with server.device() as device:
-        assert (device.settings["language"], device.settings["volume"]) == ("pl", 35)
-        assert device.ask().end["reason"] == "done"
-    assert models.stt[0]["language"] == "pl"
-    assert models.spoken[0]["voice"] == "ola"
-    assert "Be brief." in models.chats[0]["messages"][0]["content"]
-
-
 def refused(server: Stack, token: str) -> bool:
     with Device(server.port, token) as device:
         return device.close_code() == 4401
@@ -73,7 +58,6 @@ def test_the_saved_speech_cap_ends_a_long_reply(server: Stack, models: FakeModel
     with server.browser() as browser:
         browser.login()
         browser.submit("/settings", "/settings", speech_cap_s="5")
-    server.restart()
     models.speech_seconds = 7
     with server.device() as device:
         reply = device.ask()

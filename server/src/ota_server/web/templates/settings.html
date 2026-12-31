@@ -4,7 +4,7 @@
 <p>Database not configured</p>
 {% endif %}
 {% if restart_needed %}
-<p><strong>Restart needed</strong>: saved settings apply after the server restarts.</p>
+<p><strong>Restart needed</strong>: {{ restart_needed | join(", ") }}. The server still runs with the old value.</p>
 {% endif %}
 <table>
 <tr><th>name</th><th>value</th><th>source</th><th>status</th></tr>
@@ -12,7 +12,7 @@
 <tr><td>{{ item.name }}</td><td>{{ item.value }}</td><td>{{ item.source }}</td><td>{{ item.status }}</td></tr>
 {% endfor %}
 </table>
-<p>Changes apply after a server restart.</p>
+<p>A new volume applies at once. The other changes apply from the next turn. No restart is needed.</p>
 {% if configured %}
 {% if errors %}
 <ul>
