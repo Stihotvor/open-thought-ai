@@ -23,3 +23,9 @@ Drop the built-in backup. The application is not a backup tool, and the code is 
 - OPEN: the home stack Postgres and Qdrant versions (inherited). The guide says to check `pg_dump` against the server version.
 - OPEN: off-site copy and encryption.
 - Follow-up: a logging hierarchy and config for all CLIs and the server (review finding on `basicConfig` copies). Tracked as a separate issue.
+
+## Update 2026-12-31 (issue #160)
+The user asked for an automatic nightly backup, so "no built-in backup" no longer holds. To keep the cost low:
+- One shell script (`backup/backup.sh`) in its own small image on `postgres:16-alpine`, not Python in the server image. `pg_dump` has the version of the stack's Postgres.
+- One compose service, behind the profile `backup`. It is off by default because the owner must choose the directory.
+- `migrate` still makes no dump. The restore stays a manual step, and CI runs the restore commands of the guide.

@@ -14,7 +14,8 @@
 # | total    | 5.3  | 5632   |
 #
 # One-shot services (db-setup, migrate, firmware) run before the others and exit: they are not
-# in the total. Without the profile `local` (cloud switch) the total is 0.8 CPU, 512 MB.
+# in the total. The optional profile `backup` adds 0.2 CPU and 64 MB while it is on.
+# Without the profile `local` (cloud switch) the total is 0.8 CPU, 512 MB.
 # LiteLLM is external and optional (ADR 0002).
 #
 # Model images and ids (checked 2026-12-16 with `docker manifest inspect`, no pull, no live run):
@@ -163,6 +164,42 @@ services:
     cpus: ${OTA_SERVER_CPUS:-0.5}
     mem_limit: ${OTA_SERVER_MEM:-256m}
     pids_limit: 128
+
+  # Nightly backup (profile backup): database dump and memory snapshots into OTA_BACKUP_DIR.
+  # Make that directory first (docs/guides/backup.md). It gets the APP url and no other database
+  # secret: the app role can read all that the dump needs.
+  backup:
+    build: ./backup
+    profiles: [backup]
+    user: ${OTA_BACKUP_USER:-1000:1000}
+    init: true
+    environment:
+      OTA_DEVICE_ID: ${OTA_DEVICE_ID:-kitchen}
+      OTA_DATABASE_URL: ${OTA_DATABASE_URL:-}
+      OTA_QDRANT_URL: ${OTA_QDRANT_URL:-}
+      OTA_QDRANT_KEY: ${OTA_QDRANT_KEY:-}
+      OTA_BACKUP_TIME: ${OTA_BACKUP_TIME:-03:00}
+      OTA_BACKUP_KEEP_DAYS: ${OTA_BACKUP_KEEP_DAYS:-7}
+      TZ: ${OTA_TIMEZONE:-UTC}
+    volumes:
+      - type: bind
+        source: ${OTA_BACKUP_DIR:-./backups}
+        target: /backup
+        bind:
+          create_host_path: false
+    tmpfs:
+      - /tmp
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [ota]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 0.2
+    mem_limit: 64m
+    pids_limit: 32
 
   # Local speech (profile local): STT and TTS behind an OpenAI-style API on a fixed IP.
   speaches:

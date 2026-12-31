@@ -115,7 +115,7 @@ erDiagram
   - It deletes every conversation, and the turns by cascade, in one transaction with a `history_deleted` audit row. It uses DELETE, not TRUNCATE: the app role has no TRUNCATE right.
   - Before the delete, the server clears the chat memory of the connected device, the turns that wait for the database and the text kept for "continue". So no turn from before the click comes back. A reply that plays at that moment plays on, but is not stored.
   - When the delete fails, the page answers 503. The database rows stay, but the chat memory is already cleared.
-  - Database backups made earlier still hold the history.
+  - Database backups made earlier still hold the history, for `OTA_BACKUP_KEEP_DAYS` days (default 7) with the nightly backup.
   - It also deletes all Qdrant collections of this device and the words that wait to be learned. A turn that runs at that moment teaches nothing.
   - When Qdrant does not answer, the conversations are deleted anyway and the page answers 503 with a text that says the long-term memory is still there. Send the form again when Qdrant is back.
   - With long-term memory turned off (no `OTA_QDRANT_URL`), the server cannot reach Qdrant, so facts from before stay there.
@@ -133,6 +133,6 @@ erDiagram
 Not used in the MVP. Pending "continue" text and confirm state live in server memory (one device per instance). Removed from required services.
 
 ## Backup
-- Nightly `pg_dump -n ota_<device_id> -Fc --no-owner --no-acl`, then a Qdrant snapshot of the collection. RPO 24 h. RTO target 1 h.
-- Run `pg_dump -n` by hand before each migration (#34). The app has no built-in backup.
+- Nightly `pg_dump -n ota_<device_id> -Fc --no-owner --no-acl`, then a Qdrant snapshot of each memory collection of the device. The compose service `backup` (profile `backup`, off by default) does this and deletes old files. RPO 24 h. RTO target 1 h.
+- Make a backup by hand before each migration (#34): `docker compose run --rm --no-deps backup now`.
 - Monthly restore test into a scratch database and collection. Commands: `docs/guides/backup.md`.
