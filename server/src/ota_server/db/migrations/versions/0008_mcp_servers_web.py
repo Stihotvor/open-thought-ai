@@ -8,14 +8,14 @@ ck_admin_audit_event is swapped as in 0006 (NOT VALID, then VALIDATE).
 
 Downgrade refuses to run while rows with the four new events exist.
 
-Revision ID: 0007
-Revises: 0006
+Revision ID: 0008
+Revises: 0007
 """
 
 from alembic import op
 
-revision = "0007"
-down_revision = "0006"
+revision = "0008"
+down_revision = "0007"
 branch_labels = None
 depends_on = None
 
@@ -32,6 +32,7 @@ BASE_EVENTS = (
     "token_regenerated",
     "tool_deleted",
     "admin_unlocked",
+    "history_deleted",
 )
 NEW_EVENTS = (
     "mcp_server_added",
@@ -63,7 +64,7 @@ DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM admin_audit WHERE event IN (
         'mcp_server_added', 'mcp_server_changed', 'mcp_server_deleted', 'mcp_tools_changed')) THEN
-        RAISE EXCEPTION 'downgrade refused: admin_audit holds rows with the 0007 events';
+        RAISE EXCEPTION 'downgrade refused: admin_audit holds rows with the 0008 events';
     END IF;
 END
 $$

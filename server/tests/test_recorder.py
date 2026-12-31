@@ -1,6 +1,7 @@
 """TurnRecorder: turns are saved in order, and a database error never reaches the session."""
 
 import asyncio
+import threading
 from uuid import UUID, uuid4
 
 import pytest
@@ -107,3 +108,33 @@ def test_close_after_a_pause_ends_nothing_twice() -> None:
 
     asyncio.run(asyncio.wait_for(run(), 5))
     assert store.ended == [store.conversation]
+
+
+def test_forget_drops_the_waiting_turns_and_outlasts_a_running_write() -> None:
+    store = FakeStore()
+    started, release = threading.Event(), threading.Event()
+    plain_add = store.add
+
+    def slow_add(conversation: UUID | None, turn: PlayedTurn) -> UUID:
+        started.set()
+        assert release.wait(5)
+        return plain_add(conversation, turn)
+
+    store.add = slow_add  # type: ignore[method-assign]
+
+    async def run() -> None:
+        recorder = TurnRecorder(store)
+        recorder.add(played("running"))
+        recorder.add(played("waiting"))
+        await asyncio.to_thread(started.wait, 5)
+        forget = asyncio.create_task(recorder.forget())
+        await asyncio.sleep(0.05)
+        assert not forget.done()  # a delete now would miss the running write
+        release.set()
+        await forget
+        assert store.saved == [(None, "running")]
+        recorder.add(played("new"))
+        await recorder.close()
+
+    asyncio.run(asyncio.wait_for(run(), 10))
+    assert store.saved == [(None, "running"), (None, "new")]  # a new conversation

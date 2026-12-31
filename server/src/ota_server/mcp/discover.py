@@ -6,9 +6,11 @@ It uses the same connection policy as the hub (address check, secret headers) an
 import asyncio
 
 from ota_server.mcp import registry
-from ota_server.mcp.adapters import RedirectBlocked, SdkConnection
+from ota_server.mcp.adapters import RedirectBlocked
 from ota_server.mcp.config import McpServerConfig
-from ota_server.mcp.hooks import ConnectionDenied, ConnectionPolicy
+from ota_server.mcp.connect import checked_connect
+from ota_server.mcp.hooks import ConnectionDenied
+from ota_server.mcp.policy import SafeConnectionPolicy
 from ota_server.mcp.port import RawTool
 
 
@@ -18,9 +20,10 @@ class DiscoverError(Exception):
 
 async def discover_tools(
     config: McpServerConfig,
-    policy: ConnectionPolicy,
-    connect: registry.Connect = SdkConnection.open,
+    policy: SafeConnectionPolicy,
+    connect: registry.Connect | None = None,
 ) -> list[RawTool]:
+    connect = connect or checked_connect(policy)
     conn = None
     try:
         async with asyncio.timeout(registry.CONNECT_TIMEOUT):

@@ -146,6 +146,22 @@ async def record(state: AuthState, event: str, ip: str, **detail: str | int) -> 
     await run_in_threadpool(state.audit.record, event, ip, detail)
 
 
+async def record_failure(state: AuthState, event: str, ip: str, **detail: str | int) -> None:
+    """Audit a failed attempt: a row of its own, or a log line and a place in the summary."""
+    if state.failure_audits.admit(event, ip):
+        await record(state, event, ip, **detail)
+    else:
+        log.info("audit event=%s ip=%s (rate limited)", event, ip)
+
+
+async def write_failure_summaries(state: AuthState, everything: bool = False) -> None:
+    """One row for each ended window that had more failures than rows. `everything`: all windows."""
+    for summary in state.failure_audits.take(everything):
+        count, ips = summary.detail["count"], summary.detail["ips"]
+        log.warning("audit event=%s rate limited: count=%s ips=%s", summary.event, count, ips)
+        await run_in_threadpool(state.audit.record, summary.event, summary.ip, summary.detail)
+
+
 def csrf_matches(sent: object, expected: str) -> bool:
     if not isinstance(sent, str) or not expected:
         return False

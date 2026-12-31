@@ -120,7 +120,7 @@ def test_load_managed_reads_the_servers_that_are_on(
     assert (config.name, config.timeout, config.no_confirm) == ("web", 7.0, ["peek"])
 
 
-# ---- migration 0007 ----
+# ---- migration 0008 ----
 
 
 def test_the_timeout_check(conn: Connection) -> None:
@@ -134,7 +134,7 @@ def test_new_audit_events_and_the_downgrade(app_instance: AppInstance) -> None:
         owner_exec(app_instance, f"INSERT INTO {table} (event) VALUES ('{event}')")
 
     def downgrade() -> None:
-        migrate(app_instance.owner, downgrade=True, allow_downgrade=True, downgrade_target="0006")
+        migrate(app_instance.owner, downgrade=True, allow_downgrade=True, downgrade_target="0007")
 
     with pytest.raises(DBAPIError, match="downgrade refused"):
         downgrade()

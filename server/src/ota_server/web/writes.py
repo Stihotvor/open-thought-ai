@@ -32,6 +32,7 @@ DANGEROUS_ROUTE_NAMES = frozenset(
     {
         "regenerate_token",
         "delete_tool",
+        "forget_everything",
         "add_mcp_server",
         "change_mcp_server",
         "switch_mcp_server",

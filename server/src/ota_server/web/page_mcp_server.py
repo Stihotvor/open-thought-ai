@@ -26,8 +26,8 @@ from ..db.mcp_servers import (
 from ..db.settings import DbSettings
 from ..mcp.config import McpServerConfig, load_servers
 from ..mcp.discover import DiscoverError, discover_tools
-from ..mcp.hooks import ConnectionPolicy
 from ..mcp.managed import check_server
+from ..mcp.policy import SafeConnectionPolicy
 from ..mcp.port import RawTool
 from .auth_deps import read_form
 from .forms_mcp import MAX_TOOLS, McpFormError, parse_server, parse_tools, submitted, text_of
@@ -48,7 +48,7 @@ MAX_CHECKS = 2  # connections of "Check tools" at the same time
 CHECK_SLOTS = asyncio.Semaphore(MAX_CHECKS)
 PAGE = "/mcp/servers/{server_id}"
 
-Discover = Callable[[McpServerConfig, ConnectionPolicy], Awaitable[list[RawTool]]]
+Discover = Callable[[McpServerConfig, SafeConnectionPolicy], Awaitable[list[RawTool]]]
 
 
 def discoverer() -> Discover:
@@ -140,7 +140,7 @@ def change(page: ServerPage, fields: ServerFields) -> None:
 
 @router.post(PAGE, dependencies=dangerous_deps)
 async def change_mcp_server(
-    page: ServerPage = Depends(), policy: ConnectionPolicy = Depends(connection_policy)
+    page: ServerPage = Depends(), policy: SafeConnectionPolicy = Depends(connection_policy)
 ) -> Response:
     form = await read_form(page.request)
     try:
@@ -188,7 +188,7 @@ async def delete_mcp_server(page: ServerPage = Depends()) -> Response:
 @router.post(PAGE + "/check", dependencies=dangerous_deps)
 async def check_mcp_tools(
     page: ServerPage = Depends(),
-    policy: ConnectionPolicy = Depends(connection_policy),
+    policy: SafeConnectionPolicy = Depends(connection_policy),
     discover: Discover = Depends(discoverer),
 ) -> Response:
     """Connect once, list the tools and show them with a form to allow them."""

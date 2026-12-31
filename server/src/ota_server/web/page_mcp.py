@@ -14,7 +14,7 @@ from ..config import Settings
 from ..db.mcp_servers import ManagedServer, ServerFields, add_server
 from ..db.settings import DbSettings
 from ..mcp.config import load_servers
-from ..mcp.hooks import ConnectionPolicy
+from ..mcp.policy import SafeConnectionPolicy
 from .auth_deps import read_form
 from .forms_mcp import McpFormError, parse_server, submitted, text_of
 from .mcp_support import (
@@ -84,7 +84,7 @@ async def add_mcp_server(
     settings: Settings = Depends(env_settings),
     db: DbSettings = Depends(db_settings),
     opener: Opener = Depends(conn_factory),
-    policy: ConnectionPolicy = Depends(connection_policy),
+    policy: SafeConnectionPolicy = Depends(connection_policy),
 ) -> Response:
     form = await read_form(request)
     name = text_of(form, "name")

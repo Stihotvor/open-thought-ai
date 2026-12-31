@@ -15,7 +15,6 @@ from ota_server.db.settings import DbSettings
 from ota_server.mcp import managed, registry
 from ota_server.mcp.config import McpServerConfig
 from ota_server.mcp.discover import DiscoverError, discover_tools
-from ota_server.mcp.hooks import ALLOW_ALL
 from ota_server.mcp.policy import SafeConnectionPolicy
 from ota_server.mcp.port import RawTool
 from ota_server.mcp.toolfilter import tool_hash
@@ -91,7 +90,10 @@ def test_discover_lists_the_tools(transport: str) -> None:
     assert run(scenario()) == ["echo", "hidden"]
 
 
-def refused(config: McpServerConfig, policy: Any = ALLOW_ALL, **extra: Any) -> str:
+ANY_HOST = SafeConnectionPolicy(frozenset({"127.0.0.1"}), environ=dict)
+
+
+def refused(config: McpServerConfig, policy: Any = ANY_HOST, **extra: Any) -> str:
     with pytest.raises(DiscoverError) as caught:
         run(discover_tools(config, policy, **extra))
     return str(caught.value)
@@ -105,10 +107,23 @@ def test_discover_refuses_a_private_address_and_a_missing_secret() -> None:
     assert "missing variable MCP_SECRET_GONE" in refused(config, allowed)
 
 
+def test_discover_connects_only_to_the_checked_address() -> None:
+    """DNS rebinding: the name passes the check, then points into the LAN."""
+    answers = [["203.0.114.7"], ["10.0.0.1"]]
+
+    async def resolver(_host: str) -> list[str]:
+        return answers.pop(0)
+
+    policy = SafeConnectionPolicy(frozenset(), resolver=resolver, environ=dict)
+    config = McpServerConfig("a", "http", "https://rebind.example/x")
+    assert "blocked address (private)" in refused(config, policy)
+    assert answers == []
+
+
 def test_discover_refuses_a_redirect() -> None:
     async def scenario() -> None:
         async with AlwaysRedirectServer() as fake:
-            await discover_tools(fake.config("http"), ALLOW_ALL)
+            await discover_tools(fake.config("http"), ANY_HOST)
 
     with pytest.raises(DiscoverError, match="redirect"):
         run(scenario())

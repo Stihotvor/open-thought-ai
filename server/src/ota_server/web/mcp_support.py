@@ -11,7 +11,7 @@ from ..config import Settings, model_env
 from ..db.mcp_servers import ManagedServer, ServerFields, read_servers
 from ..db.settings import DbSettings
 from ..mcp.config import McpServerConfig, load_servers
-from ..mcp.hooks import ConnectionDenied, ConnectionPolicy
+from ..mcp.hooks import ConnectionDenied
 from ..mcp.managed import check_server, managed_configs
 from ..mcp.policy import SafeConnectionPolicy
 from .auth_deps import recently_authed
@@ -21,7 +21,7 @@ from .page_data import Opener, env_settings
 log = logging.getLogger(__name__)
 
 
-def connection_policy(settings: Settings = Depends(env_settings)) -> ConnectionPolicy:
+def connection_policy(settings: Settings = Depends(env_settings)) -> SafeConnectionPolicy:
     """The policy of the hub: the same address check and the same secrets."""
     return SafeConnectionPolicy(settings.allowed_hosts, environ=model_env)
 
@@ -54,7 +54,7 @@ def can_edit(request: Request) -> bool:
     return session is not None and recently_authed(request, session)
 
 
-async def check_address(name: str, fields: ServerFields, policy: ConnectionPolicy) -> None:
+async def check_address(name: str, fields: ServerFields, policy: SafeConnectionPolicy) -> None:
     """The rules of a servers file entry, then the address check. Raises McpFormError.
 
     A missing secret variable is no error here: it goes into .env before the restart."""

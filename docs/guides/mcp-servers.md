@@ -56,7 +56,7 @@ The rules of the servers file:
 - `no_confirm` lists tools that run without the spoken yes. Each tool in `no_confirm` must be a key of `tools`.
 - Put a tool in `no_confirm` only when it is read-only, has no side effects and returns trusted data.
 - `timeout` is 1 to 60 seconds. The default is 10.
-- The URL must not hold user info or a query string.
+- The URL must not hold user info, a query string, control characters or backslashes.
 
 The `.env` lines for step 3:
 
