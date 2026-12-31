@@ -88,7 +88,7 @@ Status (2026-11-16): device link, push-to-talk and echo work on the board, with 
 - Abort/barge-in timing.
 - Reconnect tests, server restart test.
 - Unit tests (pytest), firmware build in CI (GitHub Actions).
-- 24 h soak script and report.
+- 24 h soak script and report ([guide](guides/soak-run.md)).
 - Owner tests moved from M3 (2026-11-18): the live latency run ([guide](guides/latency-run.md), p50 ≤ 5 s for EN, PL and UK) and the board test of the device error sounds (#25).
 
 ### M6.5 First manual test
@@ -106,7 +106,7 @@ Manual tests of the owner:
 - Board test of the device error sounds.
 - Live latency run ([guide](guides/latency-run.md)).
 - Fallback run ([guide](guides/litellm-fallback.md)).
-- 24 hour soak.
+- 24 hour soak ([guide](guides/soak-run.md)).
 - Reconnect test.
 - Server restart test.
 - Abort timing run ([guide](guides/abort-timing.md)).
