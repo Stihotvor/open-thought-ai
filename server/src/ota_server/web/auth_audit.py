@@ -28,6 +28,10 @@ EVENTS = (
     "tool_deleted",
     "admin_unlocked",
     "history_deleted",
+    "mcp_server_added",
+    "mcp_server_changed",
+    "mcp_server_deleted",
+    "mcp_tools_changed",
 )
 DETAIL_KEYS = (
     "reason",
@@ -39,6 +43,8 @@ DETAIL_KEYS = (
     "since",
     "until",
     "deleted",
+    "server",
+    "tools",
 )
 STATEMENT_TIMEOUT_SQL = "SET LOCAL statement_timeout = '3s'"
 INSERT_SQL = (

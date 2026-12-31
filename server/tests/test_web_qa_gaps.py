@@ -32,7 +32,7 @@ HEADERS = {
         "frame-ancestors 'none'; base-uri 'none'"
     ),
     "x-content-type-options": "nosniff",
-    "referrer-policy": "no-referrer",
+    "referrer-policy": "same-origin",  # no-referrer makes a browser post Origin: null
     "cache-control": "no-store",
 }
 

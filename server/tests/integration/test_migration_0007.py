@@ -13,9 +13,9 @@ def test_the_event_is_accepted_and_blocks_a_downgrade(app_instance: AppInstance)
     insert = f"INSERT INTO {table} (event) VALUES ('history_deleted')"
     owner_exec(app_instance, insert)
     with pytest.raises(DBAPIError, match="downgrade refused"):
-        migrate(app_instance.owner, downgrade=True, allow_downgrade=True)
+        migrate(app_instance.owner, downgrade=True, allow_downgrade=True, downgrade_target="0006")
     owner_exec(app_instance, f"DELETE FROM {table}")
-    migrate(app_instance.owner, downgrade=True, allow_downgrade=True)
+    migrate(app_instance.owner, downgrade=True, allow_downgrade=True, downgrade_target="0006")
     with pytest.raises(IntegrityError, match="ck_admin_audit_event"):
         owner_exec(app_instance, insert)
     owner_exec(app_instance, f"INSERT INTO {table} (event) VALUES ('admin_unlocked')")

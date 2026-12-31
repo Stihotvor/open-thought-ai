@@ -24,11 +24,7 @@ def table_exists(engine: Engine, settings: DbSettings) -> bool:
 def test_downgrade_drops_and_upgrade_restores(settings: DbSettings, admin_engine: Engine) -> None:
     migrate(settings)
     assert table_exists(admin_engine, settings)
-    migrate(settings, downgrade=True, allow_downgrade=True)  # 0007 -> 0006
-    migrate(settings, downgrade=True, allow_downgrade=True)  # 0006 -> 0005
-    migrate(settings, downgrade=True, allow_downgrade=True)  # 0005 -> 0004
-    migrate(settings, downgrade=True, allow_downgrade=True)  # 0004 -> 0003
-    migrate(settings, downgrade=True, allow_downgrade=True)  # 0003 -> 0002
+    migrate(settings, downgrade=True, allow_downgrade=True, downgrade_target="0002")
     assert not table_exists(admin_engine, settings)
     migrate(settings)
     assert table_exists(admin_engine, settings)

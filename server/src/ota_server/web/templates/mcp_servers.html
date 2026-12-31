@@ -1,8 +1,23 @@
 {% extends "base.html" %}
+{% import "mcp_macros.html" as mcp %}
 {% block content %}
-{% if servers %}
+{% if restart_needed %}
+<p><strong>Restart needed</strong>: saved MCP servers apply after the server restarts.</p>
+{% endif %}
+{% if servers or managed %}
 <table>
-<tr><th>Name</th><th>Transport</th><th>State</th><th>Tools</th><th>Header names</th><th>Secret env names</th></tr>
+<tr><th>Name</th><th>Transport</th><th>State</th><th>Tools</th><th>Header names</th><th>Secret env names</th><th>Managed in</th></tr>
+{% for s in managed %}
+<tr>
+<td><a href="/mcp/servers/{{ s.id }}">{{ s.row.name }}</a></td>
+<td>{{ s.row.transport }}</td>
+<td>{{ mcp.state(s) }}</td>
+<td>{{ s.row.tool_count }}</td>
+<td>{{ s.row.header_names | join(", ") }}</td>
+<td>{{ s.row.secret_envs | join(", ") }}</td>
+<td>this page</td>
+</tr>
+{% endfor %}
 {% for s in servers %}
 <tr>
 <td>{{ s.name }}</td>
@@ -11,10 +26,26 @@
 <td>{{ s.tool_count }}</td>
 <td>{{ s.header_names | join(", ") }}</td>
 <td>{{ s.secret_envs | join(", ") }}</td>
+<td>servers file</td>
 </tr>
 {% endfor %}
 </table>
 {% else %}
 <p>No MCP servers configured</p>
+{% endif %}
+<h2>Add a server</h2>
+{% if error %}<p role="alert">Not saved: {{ error }}</p>{% endif %}
+{% if not database %}
+<p>The database is not available, so this page shows only the servers file and cannot save.</p>
+{% elif not can_edit %}
+<p><a href="/reauth?next=/mcp">Enter the admin password again</a> to add a server.</p>
+{% else %}
+<form method="post" action="/mcp/servers">
+<input type="hidden" name="csrf" value="{{ csrf_token }}">
+<p><label>Name (letters, digits, <code>-</code> and <code>_</code>; the tools are named after it)
+<input type="text" name="name" maxlength="64" value="{{ values.name }}" required></label></p>
+{{ mcp.fields(values, false) }}
+<p><button type="submit">Add</button></p>
+</form>
 {% endif %}
 {% endblock %}

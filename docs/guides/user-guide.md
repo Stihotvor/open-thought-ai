@@ -164,7 +164,7 @@ The server refuses to delete a live tool. The device tools cannot be deleted.
 
 ## MCP tools
 
-You add MCP servers in the servers file, not in the web pages. See [mcp-servers.md](mcp-servers.md).
+You add remote MCP servers on the MCP servers page, or in the servers file. See [mcp-servers.md](mcp-servers.md).
 A new tool starts off and asks for a spoken yes. Pin each tool by its hash in the file, then restart the server.
 
 ## Backup

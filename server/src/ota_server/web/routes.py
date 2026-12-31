@@ -8,6 +8,7 @@ from . import (
     page_flasher,
     page_history,
     page_mcp,
+    page_mcp_server,
     page_settings,
     page_status,
     page_tools,
@@ -24,6 +25,7 @@ def build_router() -> APIRouter:
     pages = (
         page_status,
         page_mcp,
+        page_mcp_server,
         page_tools,
         page_settings,
         page_device,

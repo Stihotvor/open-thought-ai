@@ -128,7 +128,7 @@ def test_security_headers_on_every_web_response(monkeypatch: pytest.MonkeyPatch)
         assert response.status_code == status
         assert response.headers["content-security-policy"] == CSP
         assert response.headers["x-content-type-options"] == "nosniff"
-        assert response.headers["referrer-policy"] == "no-referrer"
+        assert response.headers["referrer-policy"] == "same-origin"
         assert response.headers["cache-control"] == "no-store"
 
 

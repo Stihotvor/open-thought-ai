@@ -2,6 +2,7 @@
 
 import hmac
 import logging
+import re
 from urllib.parse import parse_qsl, quote, urlsplit
 
 from fastapi import Depends, HTTPException, Request
@@ -15,11 +16,15 @@ from .client import ClientInfo, client_info
 
 log = logging.getLogger(__name__)
 MAX_FORM_BYTES = 4096
+MAX_TOOLS_FORM_BYTES = 65536  # the form with one line per tool of an MCP server
 SESSION_COOKIE = "ota_session"
 LOGIN_URL = "/login"
 REAUTH_WINDOW_S = 300.0
 # `next` can only be one of these exact paths. Anything else becomes "/".
 NEXT_PATHS: tuple[str, ...] = ("/", "/mcp", "/tools", "/settings", "/history", "/device")
+_UUID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+MCP_SERVER_PATH = re.compile(f"/mcp/servers/{_UUID}")  # the one page with an id in its path
+MCP_TOOLS_PATH = re.compile(f"/mcp/servers/{_UUID}/tools")
 
 
 def auth_state(request: Request) -> AuthState:
@@ -89,20 +94,28 @@ def require_session(request: Request) -> Session:
 
 
 def safe_next(value: str | None) -> str:
-    return value if value in NEXT_PATHS and value is not None else "/"
+    if value is None:
+        return "/"
+    return value if value in NEXT_PATHS or MCP_SERVER_PATH.fullmatch(value) else "/"
 
 
 def reauth_page(path: str) -> str:
     """The GET page of a write route: /device/token returns to /device, and so on."""
     if path in NEXT_PATHS:
         return path
+    if server := MCP_SERVER_PATH.match(path):
+        return server.group()
     return "/" + path.lstrip("/").split("/", 1)[0]
+
+
+def recently_authed(request: Request, session: Session) -> bool:
+    """A password check in the last 5 minutes."""
+    return auth_state(request).clock() - session.reauth_at < REAUTH_WINDOW_S
 
 
 def require_recent_auth(request: Request, session: Session = Depends(require_session)) -> Session:
     """For dangerous actions: a password check in the last 5 minutes, else 303 to /reauth."""
-    state = auth_state(request)
-    if state.clock() - session.reauth_at >= REAUTH_WINDOW_S:
+    if not recently_authed(request, session):
         target = quote(safe_next(reauth_page(request.url.path)), safe="")
         raise redirect_error(f"/reauth?next={target}")
     return session
@@ -164,17 +177,18 @@ async def reject(state: AuthState, ip: str) -> HTTPException:
 
 
 async def read_form(request: Request) -> FormData:
-    """The urlencoded body as a form, capped at MAX_FORM_BYTES (413 before any parsing)."""
+    """The urlencoded body as a form, capped per route (413 before any parsing)."""
     cached = getattr(request.state, "admin_form", None)
     if cached is not None:
         return cached  # type: ignore[no-any-return]
+    limit = MAX_TOOLS_FORM_BYTES if MCP_TOOLS_PATH.fullmatch(request.url.path) else MAX_FORM_BYTES
     declared = request.headers.get("content-length", "")
-    if declared.isdigit() and int(declared) > MAX_FORM_BYTES:
+    if declared.isdigit() and int(declared) > limit:
         raise HTTPException(status_code=413, detail="Request too large")
     body = bytearray()
     async for chunk in request.stream():
         body += chunk
-        if len(body) > MAX_FORM_BYTES:
+        if len(body) > limit:
             raise HTTPException(status_code=413, detail="Request too large")
     pairs: list[tuple[str, str | UploadFile]] = [
         (k, v) for k, v in parse_qsl(body.decode("utf-8", "replace"), keep_blank_values=True)

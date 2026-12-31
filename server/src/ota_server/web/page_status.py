@@ -40,7 +40,10 @@ def status(
     view = build_status(
         settings.pipeline,
         database_state(db, opener),
-        load_servers(settings.mcp_servers_file),
+        [
+            *load_servers(settings.mcp_servers_file),
+            *getattr(request.app.state, "mcp_managed", ()),
+        ],
         live_sources(request),
     )
     return render(request, "status.html", "Status", view=view)

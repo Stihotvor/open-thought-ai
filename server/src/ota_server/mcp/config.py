@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, TypeGuard
 
@@ -62,13 +62,24 @@ def load_servers(path: str) -> list[McpServerConfig]:
         return []
     entries = _read_list(path)
     servers: list[McpServerConfig] = []
-    used: dict[str, str] = {}  # MCP_SECRET_* name to the entry that uses it (T9)
     for index, entry in enumerate(entries):
-        server = _try_entry(index, entry, {s.name for s in servers}, used)
+        server = _try_entry(index, entry, servers)
         if server is not None:
             servers.append(server)
-            used.update(dict.fromkeys(server.headers.values(), server.name))
     return servers
+
+
+def check_entry(entry: Any, accepted: Sequence[McpServerConfig]) -> McpServerConfig:
+    """Parse one entry and check it against the servers already accepted.
+
+    Raises ValueError. The message names fields and variables, never a URL or a secret."""
+    server = _parse_entry(entry)
+    if any(server.name == other.name for other in accepted):
+        raise ValueError("duplicate name")
+    # MCP_SECRET_* name to the entry that uses it (T9)
+    used = {var: other.name for other in accepted for var in other.headers.values()}
+    _check_secret_reuse(server, used)
+    return server
 
 
 def _read_list(path: str) -> list[Any]:
@@ -85,19 +96,15 @@ def _read_list(path: str) -> list[Any]:
 
 
 def _try_entry(
-    index: int, entry: Any, seen: set[str], used: Mapping[str, str]
+    index: int, entry: Any, accepted: Sequence[McpServerConfig]
 ) -> McpServerConfig | None:
-    """Parse and check one entry; log and return None on error. Does not change used."""
+    """Parse and check one entry; log and return None on error."""
     name = entry.get("name") if isinstance(entry, dict) else None
     try:
-        server = _parse_entry(entry)
-        if server.name in seen:
-            raise ValueError("duplicate name")
-        _check_secret_reuse(server, used)
+        return check_entry(entry, accepted)
     except ValueError as exc:
         log.error("mcp config entry %d (name %r) skipped: %s", index, name, exc)
         return None
-    return server
 
 
 def _check_secret_reuse(server: McpServerConfig, used: Mapping[str, str]) -> None:
