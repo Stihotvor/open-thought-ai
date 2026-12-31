@@ -6,7 +6,7 @@ Logs the class name of an error only, never its message.
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Container, Sequence
 
 from ota_server.db.registry_sync import ServerRecord, ToolRecord, sync_registry
 from ota_server.db.settings import DbSettings
@@ -25,9 +25,13 @@ ReadServers = Callable[[], Sequence[ServerRecord]]
 
 
 def build_records(
-    configs: Sequence[McpServerConfig], sources: Sequence[object]
+    configs: Sequence[McpServerConfig],
+    sources: Sequence[object],
+    managed: Container[str] = (),
 ) -> list[ServerRecord]:
-    """One record per configured server. A server that is not live has no tools."""
+    """One record per configured server. A server that is not live has no tools.
+
+    managed holds the names of the servers of the web page."""
     live = {getattr(source, "name", ""): source for source in sources}
     records = []
     for config in configs:
@@ -37,7 +41,7 @@ def build_records(
             ToolRecord(spec.name, tool_hash(RawTool(spec.name, spec.description, spec.schema)))
             for spec in specs
         )
-        records.append(ServerRecord(config.name, config.transport, tools))
+        records.append(ServerRecord(config.name, config.transport, tools, config.name in managed))
     return records
 
 

@@ -75,7 +75,9 @@ Warning: do not trust other containers on the same Docker host. Docker masquerad
 
 ## Pages and forms
 All pages need a login. Plain HTML forms do the writes. There is no JavaScript, except on the flasher page.
-- Status, History and MCP servers show data only.
+- Status shows data only.
+- History has "Forget everything". It deletes all conversations and clears what the connected device remembers of the talk and the long-term memory. It needs a re-auth and a tick in the box. You cannot undo it. Database backups made earlier still hold the conversations.
+- MCP servers adds, changes, turns off and removes remote MCP servers, and allows their tools. Every change needs a re-auth and applies after a restart. Servers of the servers file show as read only. See [mcp-servers.md](mcp-servers.md#add-a-server-on-the-web-page).
 - Settings has an edit form for the language, voice, system prompt, volume, retention days, memory retention days and speech cap. The server reads these once at startup, except the two retention values, which each daily purge reads again. The page shows "restart needed" after a save. Run `docker compose restart server`.
 - Device has "Regenerate token". It needs a re-auth. The new token shows once. Then reprovision the device.
 - Tools has "Delete" for stale tools. It needs a re-auth.
@@ -118,4 +120,16 @@ The server deletes old `admin_audit` rows once a day, after the conversation pha
 There is no UI for it. The owner sets `audit_retention_days` in SQL. The default is 365. The range is 30..3650.
 The SQL function `purge_admin_audit` does the delete. It never removes a row younger than 30 days.
 `ota-retention --dry-run` counts the audit rows that would go and deletes nothing.
-Login failure floods are not capped. A rate limit is a follow-up.
+
+## Failed login floods
+The server limits the audit rows of repeated failed logins. In 15 minutes, each of `login_failed`, `reauth_failed` and the per-address `lockout` gets at most 20 rows of its own.
+The server counts the rest and writes one more row with the same event when the 15 minutes end or the server stops. The detail of that row holds `reason` = `rate_limited`, `count`, `ips` (number of addresses, at most 1024), `since` and `until`. `client_ip` is set when all counted attempts came from one address.
+Each counted attempt also gives a line with its address in the server log. If the server crashes, the count of the current 15 minutes is lost and only these lines stay.
+
+To count all failed logins, add the summaries:
+
+```sql
+SELECT sum(coalesce((detail->>'count')::int, 1)) FROM admin_audit WHERE event = 'login_failed';
+```
+
+Attempts that arrive while a lock holds are refused before the password check. They get no audit row.

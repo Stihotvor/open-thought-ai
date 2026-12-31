@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from datetime import datetime
 from functools import partial
@@ -21,7 +21,9 @@ from .endpoints import EMBEDDINGS, ConfigError, voice_roles
 from .gateway import router
 from .hub.token_holder import TokenHolder, load_token_hash
 from .logsetup import configure_logging, load_log_settings
-from .mcp.config import load_servers
+from .mcp.config import McpServerConfig, load_servers
+from .mcp.connect import checked_connect
+from .mcp.managed import load_managed
 from .mcp.policy import SafeConnectionPolicy
 from .mcp.registry import McpRegistry
 from .mcp.source import McpSource
@@ -35,6 +37,8 @@ from .reply import ReplySource
 from .retention_loop import retention_loop
 from .session import echo
 from .web import mount_web
+from .web.audit_limit import summary_loop
+from .web.auth_deps import write_failure_summaries
 
 log = logging.getLogger(__name__)
 
@@ -71,15 +75,20 @@ async def start_reply_source(
     )
 
 
-async def start_mcp_sources(settings: Settings, stack: AsyncExitStack) -> list[McpSource]:
+async def start_mcp_sources(
+    settings: Settings, stack: AsyncExitStack, managed: Sequence[McpServerConfig] = ()
+) -> list[McpSource]:
     """The external MCP servers, shared by all sessions. The stack closes them (D10).
 
-    The policy checks each host and adds the secret headers (D2); the filter admits only
-    pinned tools, with the pins from the servers file only (D3)."""
-    configs = load_servers(settings.mcp_servers_file)
+    The policy checks each host and adds the secret headers (D2), and the client connects only
+    to the addresses that passed the check. The filter admits only
+    pinned tools, with the pins from the servers file or from the web page (D3)."""
+    configs = [*load_servers(settings.mcp_servers_file), *managed]
     policy = SafeConnectionPolicy(settings.allowed_hosts, environ=model_env)
     tool_filter = HashToolFilter({c.name: c.tools for c in configs})
-    return await McpRegistry.start(configs, stack, policy=policy, tool_filter=tool_filter)
+    return await McpRegistry.start(
+        configs, stack, policy=policy, tool_filter=tool_filter, connect=checked_connect(policy)
+    )
 
 
 @asynccontextmanager
@@ -105,10 +114,12 @@ async def registry_sync_task(
     if db_settings.database_url is None:
         yield None
         return
-    configs = load_servers(settings.mcp_servers_file)
+    managed = application.state.mcp_managed
+    configs = [*load_servers(settings.mcp_servers_file), *managed]
+    names = {config.name for config in managed}
     task = asyncio.create_task(
         registry_sync_loop(
-            db_settings, lambda: build_records(configs, application.state.mcp_sources)
+            db_settings, lambda: build_records(configs, application.state.mcp_sources, names)
         )
     )
     try:
@@ -117,6 +128,22 @@ async def registry_sync_task(
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
+
+
+@asynccontextmanager
+async def audit_summary_task(application: FastAPI) -> AsyncIterator[None]:
+    """The failed-login summary loop, only with the web pages. Writes what is left on exit."""
+    auth = getattr(application.state, "auth", None)
+    if auth is None:
+        yield
+        return
+    stop = asyncio.Event()
+    task = asyncio.create_task(summary_loop(partial(write_failure_summaries, auth), stop))
+    try:
+        yield
+    finally:
+        stop.set()
+        await task
 
 
 @asynccontextmanager
@@ -140,13 +167,18 @@ async def run_services(application: FastAPI) -> AsyncIterator[None]:
         application.state.history_store = HistoryStore(db_settings)
     async with AsyncExitStack() as stack:
         await stack.enter_async_context(retention_task(db_settings))
+        await stack.enter_async_context(audit_summary_task(application))
         source = await start_reply_source(settings, voice, stack)
         application.state.reply_source = source
         memory = source.memory if isinstance(source, VoicePipeline) else None
         application.state.memory = memory  # memory.clear() forgets everything
         if memory is not None:
             await stack.enter_async_context(memory.running(partial(memory_days, db_settings)))
-        application.state.mcp_sources = await start_mcp_sources(settings, stack)
+        managed = await asyncio.to_thread(
+            load_managed, db_settings, load_servers(settings.mcp_servers_file)
+        )
+        application.state.mcp_managed = managed  # what runs now: the MCP page compares with it
+        application.state.mcp_sources = await start_mcp_sources(settings, stack, managed)
         await stack.enter_async_context(registry_sync_task(settings, db_settings, application))
         yield
 

@@ -58,6 +58,7 @@ class Memory:  # pylint: disable=too-many-instance-attributes
         self._said: list[str] = []
         self._turns = 0  # open turns
         self._task: asyncio.Task[None] | None = None
+        self._deaf = False  # clear() came during a turn
 
     async def embed(self, texts: Sequence[str], deadline_s: float) -> list[list[float]]:
         return await self._client.embed(texts, TurnBudget(deadline_s=deadline_s))
@@ -108,7 +109,7 @@ class Memory:  # pylint: disable=too-many-instance-attributes
 
     def note(self, text: str) -> None:
         """Remember what the user said in this turn, to learn from it later."""
-        if self.state != MODEL_CHANGED:
+        if self.state != MODEL_CHANGED and not self._deaf:
             self._said = [*self._said, text][-MAX_WAITING:]
 
     def pause(self) -> None:
@@ -120,6 +121,7 @@ class Memory:  # pylint: disable=too-many-instance-attributes
         """A turn is over: learn after the quiet time. An interrupted turn can end after the
         next one has begun, so the open turns are counted."""
         self._turns -= 1
+        self._deaf = self._deaf and self._turns > 0
         self._stop()
         if self._said and self._turns == 0:
             self._task = asyncio.create_task(self._learn_later())
@@ -155,6 +157,7 @@ class Memory:  # pylint: disable=too-many-instance-attributes
         """Forget everything: the words not learned yet and all collections of this device.
         Raises StoreError when Qdrant did not delete them."""
         self._said = []
+        self._deaf = self._turns > 0  # a turn from before this call teaches nothing
         task = self._task
         self._stop()
         if task is not None:

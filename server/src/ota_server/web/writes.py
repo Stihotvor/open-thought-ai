@@ -28,7 +28,19 @@ SETUP_SQL = (
     "SET LOCAL lock_timeout = '1s'",
 )
 # Route names (function names) of the dangerous writes; the route-list test reads this.
-DANGEROUS_ROUTE_NAMES = frozenset({"regenerate_token", "delete_tool"})
+DANGEROUS_ROUTE_NAMES = frozenset(
+    {
+        "regenerate_token",
+        "delete_tool",
+        "forget_everything",
+        "add_mcp_server",
+        "change_mcp_server",
+        "switch_mcp_server",
+        "delete_mcp_server",
+        "check_mcp_tools",
+        "save_mcp_tools",
+    }
+)
 
 write_deps = [Depends(require_session), Depends(require_csrf)]
 dangerous_deps = [*write_deps, Depends(require_recent_auth)]

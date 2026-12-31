@@ -10,6 +10,7 @@ from ota_server.config import Settings
 from ota_server.db import engine
 from ota_server.db.settings import DbSettings
 
+from .audit_limit import FailureAuditLimiter
 from .auth_audit import AuditWriter
 from .auth_password import PasswordChecker
 from .auth_sessions import SessionStore
@@ -26,6 +27,7 @@ class AuthState:
     sessions: SessionStore
     throttle: LoginThrottle
     audit: AuditWriter
+    failure_audits: FailureAuditLimiter
     clock: Callable[[], float]
     verify_slots: threading.BoundedSemaphore
     cookie_secure: bool
@@ -51,6 +53,7 @@ def build_auth_state(settings: Settings, clock: Callable[[], float] = time.monot
         sessions=SessionStore(clock),
         throttle=LoginThrottle(clock, settings.web_login_global_limit),
         audit=AuditWriter(engine.connect, db),
+        failure_audits=FailureAuditLimiter(clock),
         clock=clock,
         verify_slots=threading.BoundedSemaphore(MAX_VERIFIES),
         cookie_secure=settings.web_cookie_secure,

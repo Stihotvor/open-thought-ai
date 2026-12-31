@@ -445,3 +445,36 @@ class FakePendingOk(PendingCalls):
     ) -> DeviceResult:
         await send()
         return DeviceResult(True, "ok")
+
+
+def test_forget_clears_the_chat_memory_and_the_running_reply_leaves_no_trace() -> None:
+    kept: list[str] = []
+
+    async def scenario() -> DeviceSession:
+        async def source(
+            pcm: bytes, history: History, *, notify: Notify = no_notify, tools: Any = None
+        ) -> AsyncGenerator[ReplyChunk]:
+            yield ReplyChunk(
+                b"\0" * AUDIO_CHUNK * 3, "Old.", "question", keep_rest=lambda: kept.append("Old.")
+            )
+
+        session = DeviceSession(FakeSocket(), source, speech_cap=AUDIO_CHUNK * 2)  # type: ignore[arg-type]
+        session.history.append(PastTurn("before", "x"))
+        session.start_reply()  # too short: ends with no_speech
+        for forget in (True, False):
+            session.audio = bytearray(AUDIO_CHUNK * 4)
+            session.credit = AUDIO_CHUNK
+            session.start_reply()
+            while session.credit:  # the first frame is out, the second waits for credit
+                await asyncio.sleep(0.01)
+            if forget:
+                await session.forget()
+                assert not session.history
+            await session.handle_text({"type": "audio.credit", "bytes": MAX_CREDIT})
+            assert session.reply_task is not None
+            await session.reply_task
+            assert len(session.history) == len(kept) == (0 if forget else 1)
+        return session
+
+    session = asyncio.run(asyncio.wait_for(scenario(), 10))
+    assert list(session.history) == [PastTurn("question", "Old. …")]  # the next turn counts again

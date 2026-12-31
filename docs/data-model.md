@@ -61,6 +61,7 @@ erDiagram
     text url
     jsonb secret_headers
     bool enabled
+    int timeout_s
     timestamptz created_at }
   tool { uuid id PK
     uuid mcp_server_id FK
@@ -90,11 +91,13 @@ erDiagram
 - Ignored env vars: the server no longer reads `OTA_LANGUAGE`, `OTA_VOLUME` and `OTA_TTS_VOICE`. Old `.env` files still work, but these values do nothing. `language`, `voice`, `system_prompt`, `volume` and `speech_cap_s` come from the `settings` row, read once at startup, so a change to the row needs a restart. The volume default moves from 60 to 50 for installs that never set it. Only the `latency_run` tool keeps `OTA_TTS_VOICE`.
 - `mcp_server.transport CHECK (transport IN ('device','stdio','sse','streamable_http'))`.
   `CHECK ((transport='device') = (url IS NULL))`. Unique partial index: only one `device` row.
+- A `mcp_server` row with a non-empty `url` is managed on the web page. The registry sync writes `url ''` for the servers of the servers file. For a managed server the sync updates only `tool.seen_at`. Its `tool` rows are the allowed tools: `enabled=true`, `schema_hash` is the pin, `confirm=false` means "runs without asking".
+- `mcp_server.timeout_s int DEFAULT 10 CHECK 1..60` (migration 0008).
 - `secret_headers` = `{ "Header-Name": "MCP_SECRET_<NAME>" }`, `CHECK (jsonb_typeof(secret_headers)='object')`.
   Values must be env names with the `MCP_SECRET_` prefix. Secret values never enter Postgres.
 - `tool`: unique `(mcp_server_id, name)`. New tools: `enabled=false`, `confirm=true`. `schema_hash` change → `enabled=false`, re-approval in UI.
 - Indexes: `turn (conversation_id, id)`, `conversation (coalesce(ended_at, started_at), id)` named `ix_conversation_last_activity_id` (migration 0002 replaced `ix_conversation_last_activity`). A failed concurrent build leaves an INVALID index: check `pg_index.indisvalid` and drop it before a retry.
-- `admin_audit` (migration 0003): `id bigserial`, `ts timestamptz`, `event` (CHECK in `login_ok`, `login_failed`, `lockout`, `logout`, `reauth_ok`, `reauth_failed`, `csrf_rejected`, `audit_purge`; migration 0005 added the last), `client_ip inet`, `detail jsonb` (keys `reason`, `locked_for`, and for `audit_purge` the keys `days`, `effective_days`, `deleted`). The app role has INSERT and SELECT only: the migration revokes UPDATE, DELETE and TRUNCATE. Retention: the function `purge_admin_audit(batch, dry_run)` (migration 0004, SECURITY DEFINER, owned by the owner role) deletes rows older than `audit_retention_days`, never younger than 30 days, in batches of at most 500. The `ota-retention` call runs it after the conversation phase. The app role may only EXECUTE it. Migration 0005 makes the function insert one `audit_purge` row in the same transaction as each batch that deleted rows. The row holds the setting, the effective days and the deleted count. A run that deletes nothing and a dry run write no row. The row is younger than 30 days, so a purge never removes its own trace. The app role has no TRIGGER privilege on `admin_audit` (`ota-db-setup` revokes it). The retention job logs a warning when the effective days differ from the days of the last `audit_purge` row.
+- `admin_audit` (migration 0003): `id bigserial`, `ts timestamptz`, `event` (CHECK in `login_ok`, `login_failed`, `lockout`, `logout`, `reauth_ok`, `reauth_failed`, `csrf_rejected`, `audit_purge`; migration 0005 added the last; 0006 added `settings_changed`, `token_regenerated`, `tool_deleted` and `admin_unlocked`; 0007 added `history_deleted`; 0008 added `mcp_server_added`, `mcp_server_changed`, `mcp_server_deleted` and `mcp_tools_changed`), `client_ip inet`, `detail jsonb` (keys `reason`, `locked_for`, for a summary of failed logins `reason` = `rate_limited` with `count`, `ips`, `since`, `until`, and for `audit_purge` the keys `days`, `effective_days`, `deleted`; `history_deleted` has `deleted`, the number of conversations). The app role has INSERT and SELECT only: the migration revokes UPDATE, DELETE and TRUNCATE. Retention: the function `purge_admin_audit(batch, dry_run)` (migration 0004, SECURITY DEFINER, owned by the owner role) deletes rows older than `audit_retention_days`, never younger than 30 days, in batches of at most 500. The `ota-retention` call runs it after the conversation phase. The app role may only EXECUTE it. Migration 0005 makes the function insert one `audit_purge` row in the same transaction as each batch that deleted rows. The row holds the setting, the effective days and the deleted count. A run that deletes nothing and a dry run write no row. The row is younger than 30 days, so a purge never removes its own trace. The app role has no TRIGGER privilege on `admin_audit` (`ota-db-setup` revokes it). The retention job logs a warning when the effective days differ from the days of the last `audit_purge` row.
 
 ## Retention and deletion
 - Daily job deletes **whole conversations** where `coalesce(ended_at, started_at) < now() - retention_days`, in batches of 500. Turns go by cascade.
@@ -108,7 +111,14 @@ erDiagram
 - Audit phase: after the conversation phase, the job calls `purge_admin_audit` for `admin_audit`. The 30 day floor holds whatever the setting says. One run does at most 200 batches. `ota-retention --dry-run` counts the rows and deletes nothing.
 - Accepted risk: the app role can UPDATE `settings`, so a thief can lower `audit_retention_days` to 30 and call the function. Rows older than 30 days then go. Rows younger than 30 days stay. Each purge now leaves an `audit_purge` row and the job logs a warning when the days change, so the attack is no longer silent. Option (b2) in `docs/design/audit-retention/decision.md` removes this risk.
 - Memory facts older than `memory_retention_days` are deleted by the server, 60 s after its start and then once a day (index on `created_at`). `ota-retention` does not touch Qdrant.
-- UI action "Forget everything": truncates history tables and deletes the collection, after the admin password.
+- UI action "Forget everything" (History page, `POST /history/forget`), after the admin password:
+  - It deletes every conversation, and the turns by cascade, in one transaction with a `history_deleted` audit row. It uses DELETE, not TRUNCATE: the app role has no TRUNCATE right.
+  - Before the delete, the server clears the chat memory of the connected device, the turns that wait for the database and the text kept for "continue". So no turn from before the click comes back. A reply that plays at that moment plays on, but is not stored.
+  - When the delete fails, the page answers 503. The database rows stay, but the chat memory is already cleared.
+  - Database backups made earlier still hold the history.
+  - It also deletes all Qdrant collections of this device and the words that wait to be learned. A turn that runs at that moment teaches nothing.
+  - When Qdrant does not answer, the conversations are deleted anyway and the page answers 503 with a text that says the long-term memory is still there. Send the form again when Qdrant is back.
+  - With long-term memory turned off (no `OTA_QDRANT_URL`), the server cannot reach Qdrant, so facts from before stay there.
 - Tools not seen for 30 days are shown as stale; the admin deletes them.
 
 ## Memory (Qdrant)

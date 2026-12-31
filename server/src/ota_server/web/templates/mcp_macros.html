@@ -1,0 +1,15 @@
+{% macro state(server) %}{% if server.problem %}not used: {{ server.problem }}{% elif not server.enabled %}off{% else %}{{ server.row.state }}{% endif %}{% endmacro %}
+{% macro fields(values, keep_url) %}
+<p><label>Transport
+<select name="transport">
+{% for code, text in [("http", "http (streamable HTTP)"), ("sse", "sse")] %}
+<option value="{{ code }}"{% if values.transport == code %} selected{% endif %}>{{ text }}</option>
+{% endfor %}
+</select></label></p>
+<p><label>URL{% if keep_url %} (leave empty to keep it; a new URL removes the allowed tools){% endif %}
+<input type="text" name="url" size="60" maxlength="1000" value="{{ values.url }}"{% if not keep_url %} required{% endif %} placeholder="https://"></label></p>
+<p><label>Secret headers, one per line as <code>Authorization: MCP_SECRET_NAME</code>
+<textarea name="headers" rows="3" cols="60">{{ values.headers }}</textarea></label><br>
+Write the name of a variable here, never the secret. The secret goes into <code>.env</code> on the server.</p>
+<p><label>Timeout in seconds (1-60) <input type="number" name="timeout_s" min="1" max="60" value="{{ values.timeout_s or 10 }}" required></label></p>
+{% endmacro %}

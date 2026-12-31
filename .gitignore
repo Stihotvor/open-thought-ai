@@ -12,3 +12,6 @@ __pycache__/
 
 # latency-run phrase audio (make_phrase_audio.py); never committed
 latency-audio/
+
+# soak run records (ota_server.soak_run); they hold the Wi-Fi name
+/soak/

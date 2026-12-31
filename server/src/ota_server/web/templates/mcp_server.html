@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% import "mcp_macros.html" as mcp %}
+{% block content %}
+<p><a href="/mcp">All MCP servers</a></p>
+{% if restart_needed %}
+<p><strong>Restart needed</strong>: saved MCP servers apply after the server restarts.</p>
+{% endif %}
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<p>State: {{ mcp.state(view) }}. Address: {{ address }}</p>
+{% for name in missing %}
+<p role="alert">{{ name }} is not set on the server. Add it to <code>.env</code>, then run <code>docker compose up --detach server</code>.</p>
+{% endfor %}
+{% if offered is not none %}
+<h2>Tools the server offers</h2>
+<p>Read the description and the input schema before you allow a tool: the assistant reads them too.</p>
+{% if too_many %}<p>The server offers more than {{ max_tools }} tools. Only the first {{ max_tools }} are here.</p>{% endif %}
+{% if gone %}<p>Allowed before, but not offered now: {{ gone | join(", ") }}. Saving removes them.</p>{% endif %}
+{% if offered %}
+<form method="post" action="/mcp/servers/{{ server.id }}/tools">
+<input type="hidden" name="csrf" value="{{ csrf_token }}">
+<table>
+<tr><th>Allow</th><th>Run without asking</th><th>Tool</th><th>Description</th><th>State</th></tr>
+{% for t in offered %}
+<tr>
+{% if t.problem %}
+<td></td><td></td>
+{% else %}
+<td><input type="checkbox" name="allow" value="{{ t.name }}:{{ t.pin }}" aria-label="Allow {{ t.name }}"{% if t.state == "allowed" %} checked{% endif %}></td>
+<td><input type="checkbox" name="no_confirm" value="{{ t.name }}" aria-label="Run {{ t.name }} without asking"{% if not t.confirm %} checked{% endif %}></td>
+{% endif %}
+<td>{{ t.name }}</td>
+<td>{{ t.description }}<details><summary>Input schema</summary><pre>{{ t.schema }}</pre></details></td>
+<td>{% if t.problem %}cannot be allowed: {{ t.problem }}{% else %}{{ t.state }}{% endif %}</td>
+</tr>
+{% endfor %}
+</table>
+<p>Every tool asks for a spoken yes, except the ones with "Run without asking". Tick that only for a tool that just reads data.</p>
+<p><button type="submit">Save tools</button></p>
+</form>
+{% else %}
+<p>The server offers no tools.</p>
+{% endif %}
+{% else %}
+<h2>Allowed tools</h2>
+{% if server.tools %}
+<ul>
+{% for t in server.tools %}
+<li>{{ t.name }} ({{ "asks first" if t.confirm else "runs without asking" }})</li>
+{% endfor %}
+</ul>
+{% else %}
+<p>No tool is allowed yet, so the assistant cannot use this server. Check the tools first.</p>
+{% endif %}
+{% endif %}
+{% if not can_edit %}
+<p><a href="/reauth?next=/mcp/servers/{{ server.id }}">Enter the admin password again</a> to change this server.</p>
+{% else %}
+<form method="post" action="/mcp/servers/{{ server.id }}/check">
+<input type="hidden" name="csrf" value="{{ csrf_token }}">
+<p><button type="submit">Check tools</button> connects to the server and lists its tools.</p>
+</form>
+<h2>Change the server</h2>
+<form method="post" action="/mcp/servers/{{ server.id }}">
+<input type="hidden" name="csrf" value="{{ csrf_token }}">
+{{ mcp.fields(values, true) }}
+<p><button type="submit">Save</button></p>
+</form>
+<h2>Turn off or remove</h2>
+<form method="post" action="/mcp/servers/{{ server.id }}/enabled">
+<input type="hidden" name="csrf" value="{{ csrf_token }}">
+<input type="hidden" name="enabled" value="{{ "off" if server.enabled else "on" }}">
+<p><button type="submit">Turn {{ "off" if server.enabled else "on" }}</button></p>
+</form>
+<form method="post" action="/mcp/servers/{{ server.id }}/delete">
+<input type="hidden" name="csrf" value="{{ csrf_token }}">
+<p><button type="submit">Remove server</button> also removes its allowed tools.</p>
+</form>
+{% endif %}
+{% endblock %}

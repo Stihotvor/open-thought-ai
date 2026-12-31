@@ -238,6 +238,22 @@ async def test_clear_forgets_stored_and_waiting_facts() -> None:
 
 
 @sync
+async def test_a_turn_that_runs_during_clear_teaches_nothing() -> None:
+    world = World()
+    turn = world.pipeline(SPEECH, ())
+    world.memory.pause()  # a turn whose words are not known yet
+    await world.memory.clear()
+    world.memory.note("My cat is called Luna.")
+    world.memory.resume()
+    await world.settle()
+    assert world.learning == []
+    async for _ in turn:  # the next turn teaches again
+        pass
+    await world.settle()
+    assert world.qdrant.texts(NAME) == [LUNA]
+
+
+@sync
 async def test_clear_says_when_it_failed() -> None:
     world = World()
     world.qdrant.fail = 503

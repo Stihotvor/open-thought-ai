@@ -19,6 +19,7 @@ from .auth_deps import (
     put_cookie,
     read_form,
     record,
+    record_failure,
     reject,
     require_csrf,
     require_session,
@@ -89,10 +90,11 @@ async def attempt(state: AuthState, ip: str, password: str) -> tuple[str, int]:
 
 async def note_failure(state: AuthState, ip: str, event: str) -> None:
     lock = state.throttle.record_failure(ip)
-    await record(state, event, ip, reason="bad_password")
-    if lock != "none":
-        seconds = int(GLOBAL_LOCK if lock == "global_lock" else IP_LOCK)
-        await record(state, "lockout", ip, reason=lock, locked_for=seconds)
+    await record_failure(state, event, ip, reason="bad_password")
+    if lock == "global_lock":  # at most one per GLOBAL_LOCK, so it needs no limit
+        await record(state, "lockout", ip, reason=lock, locked_for=int(GLOBAL_LOCK))
+    elif lock == "ip_lock":
+        await record_failure(state, "lockout", ip, reason=lock, locked_for=int(IP_LOCK))
 
 
 def password_of(form: FormData) -> str:

@@ -17,7 +17,7 @@ SETTINGS = DbSettings(device_id="dev1", database_url=SecretStr("postgresql+psyco
 
 
 class FakeResult:
-    def scalar_one(self) -> str:
+    def scalar_one_or_none(self) -> str:
         return "00000000-0000-0000-0000-000000000001"
 
 
@@ -57,6 +57,12 @@ def test_transport_map_and_tool_rows() -> None:
     assert transports == ["streamable_http", "stdio"]
     assert [p["name"] for sql, p in conn.calls if "INTO tool" in sql] == ["a", "b"]
     assert conn.committed and conn.closed
+
+
+def test_a_server_of_the_web_page_is_only_marked_as_seen() -> None:
+    conn = FakeConn()
+    assert run([ServerRecord("web", "http", (ToolRecord("a", "h"),), managed=True)], conn) == 1
+    assert [sql for sql, _ in conn.calls] == [registry_sync.SEEN_SQL]
 
 
 def test_device_server_is_skipped() -> None:
@@ -105,6 +111,11 @@ def test_build_records_hash_changes_with_the_schema() -> None:
 def test_build_records_server_not_live_has_no_tools() -> None:
     records = loop_module.build_records([config("gone", "sse")], [])
     assert records == [ServerRecord("gone", "sse", ())]
+
+
+def test_build_records_marks_the_servers_of_the_web_page() -> None:
+    records = loop_module.build_records([config("file"), config("page")], [], {"page"})
+    assert [(r.name, r.managed) for r in records] == [("file", False), ("page", True)]
 
 
 class Stop(BaseException):

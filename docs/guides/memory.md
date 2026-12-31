@@ -28,6 +28,7 @@ The Status page shows `memory: ok`.
 - Before each answer, the server looks up the 5 facts that fit the question best. This takes at most 2 s, and the turn goes on without them when it fails.
 - After learning, a local chat model must read the whole conversation again, so the first answer after a quiet time can be slower.
 - Facts older than the setting `memory_retention_days` are deleted once a day.
+- "Forget everything" on the History page deletes all facts too. It needs the memory to be on.
 
 ## Status words
 | Word | Meaning |

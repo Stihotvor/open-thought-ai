@@ -105,6 +105,38 @@ def test_another_model_needs_a_reindex(
     assert LUNA in ask_cat(memory_stack, models)
 
 
+def points(stack: Stack, qdrant: httpx.Client) -> int:
+    urls = [f"/collections/{name}/points/count" for name in collections(stack, qdrant)]
+    return sum(qdrant.post(url, json={}).json()["result"]["count"] for url in urls)
+
+
+def test_forget_everything_deletes_the_facts(
+    memory_stack: Stack, models: FakeModels, qdrant: httpx.Client
+) -> None:
+    memory_stack.start()
+    teach(memory_stack, models)
+    assert points(memory_stack, qdrant) == 1
+    with memory_stack.browser() as browser:
+        browser.login()
+        assert browser.submit("/history", "/history/forget", confirm="yes").status_code == 303
+    assert points(memory_stack, qdrant) == 0
+    memory_stack.restart()
+    assert LUNA not in ask_cat(memory_stack, models)
+
+
+def test_forget_everything_says_when_qdrant_is_down(
+    memory_stack: Stack, models: FakeModels
+) -> None:
+    memory_stack.env["OTA_QDRANT_URL"] = "http://127.0.0.1:9"
+    memory_stack.start()
+    ask_cat(memory_stack, models)
+    with memory_stack.browser() as browser:
+        browser.login()
+        answer = browser.submit("/history", "/history/forget", confirm="yes")
+        assert (answer.status_code, "long-term memory was not" in answer.text) == (503, True)
+        assert "No conversations yet" in browser.client.get("/history").text
+
+
 def test_a_qdrant_outage_does_not_break_a_turn(memory_stack: Stack, models: FakeModels) -> None:
     memory_stack.env["OTA_QDRANT_URL"] = "http://127.0.0.1:9"
     memory_stack.start()

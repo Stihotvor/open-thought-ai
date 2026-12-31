@@ -9,12 +9,12 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, TypeGuard
-from urllib.parse import urlsplit
 
 from ota_server.hub.types import SEP, TOOL_NAME
+from ota_server.mcp.ssrf import parse_url
 
 log = logging.getLogger(__name__)
 
@@ -62,13 +62,24 @@ def load_servers(path: str) -> list[McpServerConfig]:
         return []
     entries = _read_list(path)
     servers: list[McpServerConfig] = []
-    used: dict[str, str] = {}  # MCP_SECRET_* name to the entry that uses it (T9)
     for index, entry in enumerate(entries):
-        server = _try_entry(index, entry, {s.name for s in servers}, used)
+        server = _try_entry(index, entry, servers)
         if server is not None:
             servers.append(server)
-            used.update(dict.fromkeys(server.headers.values(), server.name))
     return servers
+
+
+def check_entry(entry: Any, accepted: Sequence[McpServerConfig]) -> McpServerConfig:
+    """Parse one entry and check it against the servers already accepted.
+
+    Raises ValueError. The message names fields and variables, never a URL or a secret."""
+    server = _parse_entry(entry)
+    if any(server.name == other.name for other in accepted):
+        raise ValueError("duplicate name")
+    # MCP_SECRET_* name to the entry that uses it (T9)
+    used = {var: other.name for other in accepted for var in other.headers.values()}
+    _check_secret_reuse(server, used)
+    return server
 
 
 def _read_list(path: str) -> list[Any]:
@@ -85,19 +96,15 @@ def _read_list(path: str) -> list[Any]:
 
 
 def _try_entry(
-    index: int, entry: Any, seen: set[str], used: Mapping[str, str]
+    index: int, entry: Any, accepted: Sequence[McpServerConfig]
 ) -> McpServerConfig | None:
-    """Parse and check one entry; log and return None on error. Does not change used."""
+    """Parse and check one entry; log and return None on error."""
     name = entry.get("name") if isinstance(entry, dict) else None
     try:
-        server = _parse_entry(entry)
-        if server.name in seen:
-            raise ValueError("duplicate name")
-        _check_secret_reuse(server, used)
+        return check_entry(entry, accepted)
     except ValueError as exc:
         log.error("mcp config entry %d (name %r) skipped: %s", index, name, exc)
         return None
-    return server
 
 
 def _check_secret_reuse(server: McpServerConfig, used: Mapping[str, str]) -> None:
@@ -121,7 +128,8 @@ def _parse_entry(entry: Any) -> McpServerConfig:
     if transport in REMOTE:
         if "env" in entry:
             raise ValueError("env is allowed for stdio only")
-        url = _check_url(entry.get("url"))
+        url = str(entry.get("url"))
+        parse_url(entry.get("url"))
         return McpServerConfig(
             name,
             transport,
@@ -160,22 +168,6 @@ def _check_timeout(value: Any) -> float:
     if not MIN_TIMEOUT <= value <= MAX_TIMEOUT:
         raise ValueError(f"timeout must be {MIN_TIMEOUT:g} to {MAX_TIMEOUT:g} seconds")
     return float(value)
-
-
-def _check_url(url: Any) -> str:
-    if not isinstance(url, str):
-        raise ValueError("url is required for http and sse")
-    try:
-        parts = urlsplit(url)
-    except ValueError as exc:
-        raise ValueError("url is not valid") from exc
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise ValueError("url must be http or https with a host")
-    if parts.username is not None or parts.password is not None:
-        raise ValueError("url must not hold user info")
-    if parts.query:
-        raise ValueError("url must not hold a query string")
-    return url
 
 
 def _check_stdio(entry: dict[str, Any]) -> tuple[str, list[str], dict[str, str]]:
