@@ -2,13 +2,16 @@
 
 import re
 from collections.abc import Awaitable, Callable, Container
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 MAX_TOOL_CALLS = 4  # per turn
 MAX_RESULT_CHARS = 2000  # per result sent to the LLM
 SEP = "__"  # full tool name = f"{source}{SEP}{tool}"
-TOOL_NAME = re.compile(r"[a-zA-Z0-9_-]{1,64}")  # the full name the LLM API accepts (D13)
+MAX_TOOL_NAME = 64
+TOOL_NAME = re.compile(
+    rf"[a-zA-Z0-9_-]{{1,{MAX_TOOL_NAME}}}"
+)  # the full name the LLM API accepts (D13)
 
 
 def source_name_problem(name: str, used: Container[str]) -> str | None:
@@ -37,6 +40,19 @@ class ToolOutcome:
     text: str
     code: str | None = None
 
+    @property
+    def word(self) -> str:
+        """The outcome without the untrusted text: "ok" or an error code."""
+        return "ok" if self.ok else self.code or "failed"
+
+
+@dataclass
+class ToolResult:
+    """One call for the History page. Without a result the turn ended while the call ran."""
+
+    name: str
+    result: str = "unfinished"
+
 
 @dataclass
 class CallCtx:
@@ -45,6 +61,13 @@ class CallCtx:
     calls: int = 0
     max_calls: int = MAX_TOOL_CALLS
     turn: int = 0
+    results: list[ToolResult] = field(default_factory=list)
+
+    def started(self, name: str) -> ToolResult:
+        """Note a call that starts. The model may invent a name of any length."""
+        noted = ToolResult(name[:MAX_TOOL_NAME])
+        self.results.append(noted)
+        return noted
 
 
 @dataclass(frozen=True)

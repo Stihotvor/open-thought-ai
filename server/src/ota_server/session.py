@@ -33,7 +33,16 @@ from .protocol import (
 )
 from .ratelimit import TokenBucket
 from .recorder import TurnRecorder
-from .reply import History, Notify, PastTurn, PlayedTurn, ReplyChunk, ReplySource, no_notify
+from .reply import (
+    History,
+    Notify,
+    PastTurn,
+    PlayedTurn,
+    ReplyChunk,
+    ReplySource,
+    TurnNote,
+    no_notify,
+)
 
 log = logging.getLogger(__name__)
 
@@ -77,6 +86,7 @@ class DeviceSession:  # pylint: disable=too-many-instance-attributes  # one devi
         self.recorder = recorder  # saves the turns for the History page; None: no database
         # Chat memory of this connection only: what the device really played.
         self.history: deque[PastTurn] = deque(maxlen=history_turns)
+        self.note = TurnNote()  # of the running turn, for the History page
         self.forgotten = False  # forget() came during the running reply: it leaves no trace
         self.turn_limit = turn_limit
         self.speech_cap = SPEECH_CAP if speech_cap is None else speech_cap  # bytes per reply
@@ -175,6 +185,7 @@ class DeviceSession:  # pylint: disable=too-many-instance-attributes  # one devi
             await self.finish({"type": "error", "turn": turn, "code": "no_speech"})
             return
         await self.ws.send_json({"type": "state", "turn": turn, "state": "thinking"})
+        self.note = TurnNote()
         queue: ReplyQueue = asyncio.Queue(maxsize=PREFETCH)
         producer = asyncio.create_task(self.produce(turn, pcm, history, queue, self.notifier(turn)))
         played: list[ReplyChunk] = []
@@ -239,8 +250,20 @@ class DeviceSession:  # pylint: disable=too-many-instance-attributes  # one devi
         if texts and not self.forgotten:
             question, reply = played[0].question, " ".join(texts)
             self.history.append(PastTurn(question, reply, tuple(played[0].tools)))
-            if self.recorder is not None:
-                self.recorder.add(PlayedTurn(question, reply, truncated))
+            self.record(PlayedTurn(question, reply, truncated), played[0])
+        elif self.note.error and self.note.question and not self.forgotten:
+            # Only for the History page: the chat model never sees a question without a reply.
+            self.record(PlayedTurn(self.note.question, "", False))
+
+    def record(self, turn: PlayedTurn, first: ReplyChunk | None = None) -> None:
+        """Save a turn with its error code, its tool calls and the values of its first chunk."""
+        if self.recorder is None:
+            return
+        tools = tuple(replace(tool) for tool in self.note.tools)  # a call may still run
+        turn = replace(turn, error=self.note.error, tools=tools)
+        if first is not None:
+            turn = replace(turn, latency_ms=first.latency_ms, model=first.model)
+        self.recorder.add(turn)
 
     async def forget(self) -> None:
         """ "Forget everything": the chat memory and the turns not saved yet. A running reply
@@ -257,6 +280,7 @@ class DeviceSession:  # pylint: disable=too-many-instance-attributes  # one devi
             # Not after an abort or the turn's last message. It does not stop a call after the
             # first chunk: ReplySource requires `notify` before the first chunk.
             if self.open_turn == turn:
+                self.note.question = text
                 await self.ws.send_json(
                     {"type": "transcript", "turn": turn, "text": text[:TRANSCRIPT_MAX_CHARS]}
                 )
@@ -278,7 +302,7 @@ class DeviceSession:  # pylint: disable=too-many-instance-attributes  # one devi
 
     def turn_tools(self, turn: int = 0) -> ToolContext:
         """The session's hub with a new CallCtx: the call cap lives for one turn (D5, D7)."""
-        return self.hub.turn_context(turn)
+        return self.hub.turn_context(turn, self.note.tools)
 
     async def play(self, turn: int, queue: ReplyQueue, played: list[ReplyChunk]) -> str:
         """Play the reply; return the reply.end reason, or "error" when it failed first."""
@@ -287,6 +311,7 @@ class DeviceSession:  # pylint: disable=too-many-instance-attributes  # one devi
         while (item := await queue.get()) is not END:
             if isinstance(item, Exception):
                 code = item.code if isinstance(item, TurnError) else "internal"
+                self.note.error = code
                 if not isinstance(item, TurnError):
                     log.error("reply failed", exc_info=item)
                 if not speaking:

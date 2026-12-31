@@ -77,12 +77,27 @@ class TurnView:
     text: str
     truncated: bool
     created_at: datetime
+    error: str | None = None
+    details: tuple[str, ...] = ()  # response time, model and tool calls
 
 
 @dataclass(frozen=True)
 class TurnPage:
     items: tuple[TurnView, ...]
     next_after: int | None
+
+
+def _details(row: Mapping[Any, Any]) -> tuple[str, ...]:
+    """One line for each value that the turn has."""
+    details = []
+    if row["latency_ms"] is not None:
+        details.append(f"First sound after {row['latency_ms'] / 1000:.1f} s")
+    if row["provider_model"]:
+        details.append(f"Model: {row['provider_model']}")
+    if row["tool_calls"]:
+        calls = ", ".join(f"{call['name']} ({call['result']})" for call in row["tool_calls"])
+        details.append(f"Tools: {calls}")
+    return tuple(details)
 
 
 def build_turn(row: Mapping[Any, Any]) -> TurnView:
@@ -94,6 +109,8 @@ def build_turn(row: Mapping[Any, Any]) -> TurnView:
         text=content[:CUT],
         truncated=cut or bool(row["stored_truncated"]),
         created_at=row["created_at"],
+        error=row["error_code"],
+        details=_details(row),
     )
 
 

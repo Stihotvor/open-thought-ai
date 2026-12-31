@@ -101,6 +101,10 @@ def turn(content: str, ident: int = 1) -> dict[str, Any]:
         "content": content,
         "stored_truncated": False,
         "created_at": BASE,
+        "error_code": None,
+        "latency_ms": None,
+        "provider_model": None,
+        "tool_calls": None,
     }
 
 
@@ -171,6 +175,23 @@ def test_truncated_turn(fakes: Fakes) -> None:
 def test_untruncated_turn_has_no_marker(fakes: Fakes) -> None:
     fakes.turns = [turn("short")]
     assert "truncated" not in make_client(fakes).get(f"/history/{CONV_ID}").text
+
+
+def test_a_failed_turn_shows_its_code(fakes: Fakes) -> None:
+    fakes.turns = [turn("Hello?"), {**turn(""), "error_code": "llm_failed"}]
+    text = make_client(fakes).get(f"/history/{CONV_ID}").text
+    assert "<strong>No answer:</strong> llm_failed" in text
+    fakes.turns = [{**turn("Half"), "error_code": "tts_failed"}]
+    text = make_client(fakes).get(f"/history/{CONV_ID}").text
+    assert "<strong>Reply stopped:</strong> tts_failed" in text
+
+
+def test_hostile_tool_and_model_names(fakes: Fakes) -> None:
+    calls = [{"name": "<b>tool</b>", "result": "unknown_tool"}]
+    fakes.turns = [{**turn("Hi."), "provider_model": "<i>m</i>", "tool_calls": calls}]
+    text = make_client(fakes).get(f"/history/{CONV_ID}").text
+    assert "&lt;b&gt;tool" in text and "&lt;i&gt;m" in text
+    assert "<b>" not in text and "<i>" not in text
 
 
 def test_turn_next_link_and_bad_after(fakes: Fakes) -> None:

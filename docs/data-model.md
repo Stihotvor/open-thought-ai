@@ -44,6 +44,7 @@ erDiagram
     bool truncated
     text provider_model
     int latency_ms
+    text error_code
     timestamptz created_at }
   settings { bool id PK
     text language
@@ -76,7 +77,12 @@ erDiagram
 ## Who writes history
 - A `conversation` row is made with the first turn of a device connection, and with the first turn after 30 minutes of silence. `ended_at` is set after those 30 minutes or when the connection closes. It stays null after a crash. The chat memory of the model does not change with it: it lasts for the connection.
 - One turn makes two `turn` rows: `user` (the transcript) and `assistant` (the part of the reply that the device got). `truncated` marks a reply that ended early: cap, abort or error.
-- A turn that failed before any audio is not stored. `tool_calls`, `provider_model` and `latency_ms` stay null for now.
+- The `assistant` row also holds these values. They are null on the `user` row.
+  - `error_code` (migration 0009): why the turn failed, one of the error codes in `docs/protocol.md`. A turn that failed after speech to text and before any audio has an empty `content` and this code. A reply that broke off has its text, `truncated` and this code.
+  - `latency_ms`: the time from the end of the speech to the first audio, the same value as in the `turn.latency` log line. Null without audio.
+  - `provider_model`: the chat model of the answer. Null when no chat model answered: a failed turn, "continue", or the answer to a confirmation question.
+  - `tool_calls`: a list of `{"name", "result"}`, null without calls. `result` is `ok`, an error code such as `tool_timeout`, `confirm_required` (the call waits for a yes; the turn with the yes has its own entry), or `unfinished` (the turn ended while the call ran). The arguments and the text that a tool returned are never stored.
+- Not stored: a turn that failed before or during speech to text (there is no question), and a turn that the user stopped before the first audio.
 - The write runs in the background after the reply. A database error is logged and never breaks a turn.
 
 ## Constraints (first migration)

@@ -56,11 +56,10 @@ def test_sql_shape() -> None:
         assert "ota_" not in sql
 
 
-def test_turn_query_does_not_select_tool_calls() -> None:
+def test_turn_query_is_bounded() -> None:
     conn = FakeConn()
     queries.list_turns(db(conn), "id", 7)
     sql, params = conn.calls[0]
-    assert "tool_calls" not in sql
     assert "left(content, 501)" in sql
     assert "LIMIT 51" in sql
     assert params["after"] == 7

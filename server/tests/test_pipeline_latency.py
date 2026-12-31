@@ -157,6 +157,8 @@ class NullClock:
 
     def __init__(self, turn_id: int) -> None:
         self.code = "ok"
+        self.latency_ms: int | None = None
+        self.model: str | None = None
 
     def mark(self, stage: str) -> None:
         pass

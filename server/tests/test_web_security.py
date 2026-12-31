@@ -99,6 +99,7 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
                 "content": SCRIPT,
                 "stored_truncated": False,
                 "created_at": NOW,
+                **dict.fromkeys(("error_code", "latency_ms", "provider_model", "tool_calls")),
             }
         ],
     )

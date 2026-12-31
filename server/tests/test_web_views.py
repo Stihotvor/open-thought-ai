@@ -58,6 +58,10 @@ def turn_row(content: str | None, ident: int = 1) -> dict[str, Any]:
         "content": content,
         "stored_truncated": False,
         "created_at": BASE,
+        "error_code": None,
+        "latency_ms": None,
+        "provider_model": None,
+        "tool_calls": None,
     }
 
 
@@ -69,6 +73,19 @@ def test_long_content_cut() -> None:
     assert len(short.text) == 500
     assert short.truncated is False
     assert views.build_turn(turn_row(None)).text == ""
+
+
+def test_turn_details() -> None:
+    calls = [{"name": "a__b", "result": "ok"}, {"name": "c__d", "result": "tool_error"}]
+    values = {"latency_ms": 1240, "provider_model": "m1", "tool_calls": calls}
+    turn = views.build_turn({**turn_row("Hi."), **values, "error_code": "tts_failed"})
+    assert turn.error == "tts_failed"
+    assert turn.details == (
+        "First sound after 1.2 s",
+        "Model: m1",
+        "Tools: a__b (ok), c__d (tool_error)",
+    )
+    assert views.build_turn(turn_row("Hi.")).details == ()
 
 
 def test_turn_page_flag() -> None:

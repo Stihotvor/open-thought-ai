@@ -8,7 +8,7 @@ import pytest
 
 from ota_server.hub.confirm import Held
 from ota_server.hub.hub import McpHub, TurnTools
-from ota_server.hub.types import CallCtx, ToolContext, ToolOutcome, ToolSpec
+from ota_server.hub.types import CallCtx, ToolContext, ToolOutcome, ToolResult, ToolSpec
 
 SCHEMA: dict[str, Any] = {"type": "object", "properties": {"level": {"type": "integer"}}}
 ARGS: dict[str, Any] = {"level": 3}
@@ -64,6 +64,14 @@ def test_yes_runs_the_held_call_once() -> None:
     hub, source = claimed_hub()
     assert confirm(hub.turn_context(4), "yes") == "Done."
     assert source.calls == [("set_volume", ARGS)]
+
+
+def test_a_confirmed_call_is_noted_for_the_history_page() -> None:
+    for outcome, word in ((ToolOutcome(True, "text"), "ok"), (ToolOutcome(False, "", "x"), "x")):
+        hub, _ = claimed_hub(CountingSource(outcome))
+        results: list[ToolResult] = []
+        confirm(hub.turn_context(4, results), "yes")
+        assert results == [ToolResult("device__set_volume", word)]
 
 
 def test_second_yes_runs_nothing() -> None:

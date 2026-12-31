@@ -7,7 +7,15 @@
 {% for turn in page.items %}
 <div class="turn">
 <p><strong>{{ turn.role }}</strong> {{ turn.created_at }}</p>
+{% if turn.text %}
 <p>{{ turn.text }}{% if turn.truncated %} <em>truncated</em>{% endif %}</p>
+{% endif %}
+{% if turn.error %}
+<p><strong>{{ "Reply stopped" if turn.text else "No answer" }}:</strong> {{ turn.error }}</p>
+{% endif %}
+{% for detail in turn.details %}
+<p><small>{{ detail }}</small></p>
+{% endfor %}
 </div>
 {% endfor %}
 {% if page.next_after is not none %}
