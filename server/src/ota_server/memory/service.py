@@ -144,14 +144,12 @@ class Memory:  # pylint: disable=too-many-instance-attributes
         messages = learn_messages(said, self._language, now)
         async with contextlib.aclosing(self._client.chat(messages, budget)) as parts:
             texts = parse_facts("".join([part async for part in parts]))
-        if texts is None:
-            log.warning("memory learning: the chat model gave no list")
         if texts:
             vectors = await self.embed(texts, LEARN_S)
             if await self._open(len(vectors[0])):
                 await self._store.add([Fact(text, now) for text in texts], vectors)
         del self._said[: len(said)]
-        log.info("memory learned %d facts from %d turns", len(texts or ()), len(said))
+        log.info("memory learned %d facts from %d turns", len(texts), len(said))
 
     async def clear(self) -> None:
         """Forget everything: the words not learned yet and all collections of this device.

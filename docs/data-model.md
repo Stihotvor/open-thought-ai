@@ -113,7 +113,7 @@ erDiagram
 
 ## Memory (Qdrant)
 - Off without `OTA_QDRANT_URL`. Guide: `docs/guides/memory.md`. Needs Qdrant 1.10 or newer.
-- Facts only from **user** turns, never from a reply or from tool output. After `OTA_MEMORY_IDLE_S` seconds (default 60) without a turn, the chat model reads all that the user said since the last time and answers with a list of short facts. Words that are not learned yet are lost on a restart. An answer to a confirmation question and "continue" are not read.
+- Facts only from **user** turns, never from a reply or from tool output. After `OTA_MEMORY_IDLE_S` seconds (default 60) without a turn, the chat model reads all that the user said since the last time and answers with short facts, one per line. Words that are not learned yet are lost on a restart. An answer to a confirmation question and "continue" are not read.
 - One point per fact: a vector and the payload `text` and `created_at`. The id comes from the text, so the same fact is stored once, with its newest date. A changed fact is a new point: the chat model gets the dates and is told that the newest is right.
 - Before each chat call the server embeds the question and adds the 5 nearest facts to the newest user message. This takes at most 2 s. A failure means no facts for that turn.
 - One pinned embedding model, no provider fallback for embeddings. The collection name carries the model tag and the collection holds the vector size, so no `memory_meta` table is needed. The server checks both at startup. A collection of another model or another size turns the memory off, with an error in the log and a line on the Status page. `ota-memory-reindex` moves the facts to the new model.

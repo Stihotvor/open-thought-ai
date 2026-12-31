@@ -54,7 +54,7 @@ class World(Endpoint):
     def __init__(self, idle_s: float = 0.01) -> None:
         super().__init__(transcript="My cat is called Luna.", reply="Nice name.")
         self.qdrant = FakeQdrant()
-        self.learned = json.dumps([LUNA])
+        self.learned = f"- {LUNA}"
         self.learning: list[str] = []  # the user message of each learning call
         self.embed_status = 200
         self.now = datetime(2026, 12, 1, 12, tzinfo=UTC)
@@ -104,7 +104,8 @@ async def test_a_fact_is_learned_and_recalled() -> None:
     await world.settle()
     assert world.qdrant.texts(NAME) == [LUNA]
     assert world.learning == [
-        "Today is Tuesday, 1 December 2026. The user said:\n- My cat is called Luna."
+        "Today is Tuesday, 1 December 2026. Tomorrow is Wednesday, 2 December 2026. "
+        "The user said:\n- My cat is called Luna."
     ]
     asked = await world.ask("What is my cat called?")
     assert f"2026-12-01: {LUNA}]\nWhat is my cat called?" in asked
@@ -161,9 +162,9 @@ async def test_silence_teaches_nothing() -> None:
 
 
 @sync
-async def test_no_facts_and_no_list_store_nothing() -> None:
+async def test_no_facts_store_nothing() -> None:
     world = World()
-    for answer in ("[]", "I found nothing."):
+    for answer in ("none", "I found nothing."):
         world.learned = answer
         await world.ask("What time is it?")
         await world.settle()
@@ -307,17 +308,15 @@ async def test_a_failed_purge_is_logged_only(
 @pytest.mark.parametrize(
     ("answer", "facts"),
     [
-        ('["A.", "B."]', ["A.", "B."]),
-        ('Here:\n```json\n["A."]\n```', ["A."]),
-        ('["A.", "A.", 5, " ", "x\\n[y]"]', ["A.", "x (y)"]),
-        (json.dumps(["A.", "x" * (MAX_FACT_CHARS + 1)]), ["A."]),
-        ("[]", []),
-        ("none", None),
-        ("[broken]", None),
-        ("] [", None),
+        ("- A.\n- B.", ["A.", "B."]),
+        ("Here:\n\n  - A.\n- A.\n- \nDone.", ["A."]),
+        ("- „Śmieci” we [wtorek].", ["„Śmieci” we (wtorek)."]),
+        (f"- A.\n- {'x' * (MAX_FACT_CHARS + 1)}", ["A."]),
+        ("none", []),
+        ("", []),
     ],
 )
-def test_parse_facts(answer: str, facts: list[str] | None) -> None:
+def test_parse_facts(answer: str, facts: list[str]) -> None:
     assert parse_facts(answer) == facts
 
 

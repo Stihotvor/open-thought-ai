@@ -1,7 +1,6 @@
 """Long-term memory across restarts, with a real Qdrant (OTA_TEST_QDRANT_URL)."""
 
 import asyncio
-import json
 import os
 import time
 from collections.abc import Iterator
@@ -60,7 +59,7 @@ def wait_for(stack: Stack, line: str) -> None:
 
 def teach(stack: Stack, models: FakeModels) -> None:
     models.heard.append("My cat is called Luna.")
-    models.replies.extend(["Nice name.", json.dumps([LUNA])])
+    models.replies.extend(["Nice name.", f"- {LUNA}"])
     with stack.device() as device:
         device.ask()
         wait_for(stack, "memory learned 1 facts")
