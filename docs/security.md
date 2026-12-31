@@ -32,14 +32,20 @@ Threat model: a home LAN with guests and IoT devices, family members including c
 - Break-glass unlock: `docker compose exec server ota-admin-unlock` writes a file in a private memory directory (`/run/ota`). The next login attempt clears the locks and deletes the file. There is no route and no listener. Only someone with Docker access can do it. The server writes the audit event `admin_unlocked`. This one event does not block the unlock when the audit insert fails.
 - Session in memory, 256-bit id. Cookie `HttpOnly`, `SameSite=Strict`, `Secure` when `OTA_WEB_COOKIE_SECURE=true`. Idle 30 minutes, absolute 8 hours. A new id on login and on re-auth.
 - CSRF token on every state-changing route, plus `Origin` check. The login form uses a double-submit cookie.
-- Jinja autoescape on, no `|safe`. CSP and security headers (`form-action 'self'`).
-- Re-enter the password for dangerous actions (`require_recent_auth`, valid 5 minutes). Today this covers regenerate token and delete stale tool. The forms to add an MCP server, change secret headers, disable `confirm` and forget everything do not exist yet.
-- Write routes: the settings form, regenerate token and delete stale tool. Each needs a session, a CSRF token and a matching `Origin`. A test fails when a write route lacks CSRF. Each write and its audit row share one transaction. When the audit insert fails, the write rolls back and the page answers 503.
-- Audit log table `admin_audit` for login, logout, lockout, re-auth, CSRF rejections, `settings_changed`, `token_regenerated`, `tool_deleted` and `admin_unlocked`. The detail holds fixed keys only (changed column names, tool id), never a value. Without a database, login events go to the server log. Write forms fail closed when the audit insert fails.
+- Jinja autoescape on, no `|safe`. CSP and security headers (`form-action 'self'`). `Referrer-Policy` is `same-origin`: with `no-referrer` a browser sends `Origin: null` on a form post, and the Origin check refuses every login.
+- Re-enter the password for dangerous actions (`require_recent_auth`, valid 5 minutes). Today this covers regenerate token, delete stale tool and every form of the MCP server pages. The form to forget everything does not exist yet.
+- Write routes: the settings form, regenerate token, delete stale tool and the MCP server forms. Each needs a session, a CSRF token and a matching `Origin`. A test fails when a write route lacks CSRF. Each write and its audit row share one transaction. When the audit insert fails, the write rolls back and the page answers 503.
+- Audit log table `admin_audit` for login, logout, lockout, re-auth, CSRF rejections, `settings_changed`, `token_regenerated`, `tool_deleted`, `admin_unlocked`, `mcp_server_added`, `mcp_server_changed`, `mcp_server_deleted` and `mcp_tools_changed`. The detail holds fixed keys only (changed column names, tool id, MCP server name, allowed tool names; `!` marks a tool that runs without a yes), never a URL, a header or a setting value. Without a database, login events go to the server log. Write forms fail closed when the audit insert fails.
 - Flasher page: `/flasher` needs a login and has its own CSP (`default-src 'none'`, `script-src 'self'`, `style-src 'self'`, `connect-src 'self'`). `/firmware/<name>` serves only `manifest.json` and `merged.bin` after login. The vendored flasher script needs no `unsafe-inline` in Chrome and Edge. Its log console may lose some styling. We have not run it in a real browser.
 - The peer allowlist from #35 stays the first check.
 
 ## MCP hub and tools
+- Remote MCP servers can be managed on the web page. The rows are in `mcp_server` and `tool`. The rules of the servers file apply to them too: names, URLs, secret names, address check and pins.
+  - The page takes no `stdio` server: a command from a web form would run on the server host.
+  - The page takes the name of a secret, never its value. It shows the host of a URL, not the path, because a webhook path can be a secret.
+  - "Check tools" connects with the policy of the hub, lists the tools and calls none. The admin allows a tool by the pin of the text that the page showed.
+  - A new URL removes the allowed tools of the server.
+  - Changes apply after a restart. A server that you turn off or remove keeps running until then.
 - New tools start `enabled=false`, `confirm=true`. Tools are namespaced `<server>__<tool>`.
 - Device tool schemas are fixed in the server. The device cannot declare tools.
 - Each MCP tool is pinned by a SHA-256 hash in the `tools` map of the servers file (example: `docs/examples/mcp/servers.json`). The map is tool name to `"sha256:<64 hex>"`. A tool with a missing or different hash is not admitted. The server then logs the tool name and the current hash at WARNING.

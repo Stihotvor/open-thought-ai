@@ -203,9 +203,7 @@ def test_downgrade_then_upgrade(settings: DbSettings, admin_engine: Engine) -> N
     migrate(settings)
     assert _scalar(admin_engine, fn_sql) is True
     assert _scalar(admin_engine, col_sql) == 1
-    migrate(settings, downgrade=True, allow_downgrade=True)  # 0006
-    migrate(settings, downgrade=True, allow_downgrade=True)  # 0005
-    migrate(settings, downgrade=True, allow_downgrade=True)  # 0004
+    migrate(settings, downgrade=True, allow_downgrade=True, downgrade_target="0003")
     assert _scalar(admin_engine, fn_sql) is False
     assert _scalar(admin_engine, col_sql) == 0
     migrate(settings)

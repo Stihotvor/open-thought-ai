@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from datetime import datetime
 from functools import partial
@@ -19,7 +19,8 @@ from .endpoints import ConfigError, voice_roles
 from .gateway import router
 from .hub.token_holder import TokenHolder, load_token_hash
 from .logsetup import configure_logging, load_log_settings
-from .mcp.config import load_servers
+from .mcp.config import McpServerConfig, load_servers
+from .mcp.managed import load_managed
 from .mcp.policy import SafeConnectionPolicy
 from .mcp.registry import McpRegistry
 from .mcp.source import McpSource
@@ -53,12 +54,14 @@ async def start_reply_source(
     )
 
 
-async def start_mcp_sources(settings: Settings, stack: AsyncExitStack) -> list[McpSource]:
+async def start_mcp_sources(
+    settings: Settings, stack: AsyncExitStack, managed: Sequence[McpServerConfig] = ()
+) -> list[McpSource]:
     """The external MCP servers, shared by all sessions. The stack closes them (D10).
 
     The policy checks each host and adds the secret headers (D2); the filter admits only
-    pinned tools, with the pins from the servers file only (D3)."""
-    configs = load_servers(settings.mcp_servers_file)
+    pinned tools, with the pins from the servers file or from the web page (D3)."""
+    configs = [*load_servers(settings.mcp_servers_file), *managed]
     policy = SafeConnectionPolicy(settings.allowed_hosts, environ=model_env)
     tool_filter = HashToolFilter({c.name: c.tools for c in configs})
     return await McpRegistry.start(configs, stack, policy=policy, tool_filter=tool_filter)
@@ -87,10 +90,12 @@ async def registry_sync_task(
     if db_settings.database_url is None:
         yield None
         return
-    configs = load_servers(settings.mcp_servers_file)
+    managed = application.state.mcp_managed
+    configs = [*load_servers(settings.mcp_servers_file), *managed]
+    names = {config.name for config in managed}
     task = asyncio.create_task(
         registry_sync_loop(
-            db_settings, lambda: build_records(configs, application.state.mcp_sources)
+            db_settings, lambda: build_records(configs, application.state.mcp_sources, names)
         )
     )
     try:
@@ -123,7 +128,11 @@ async def run_services(application: FastAPI) -> AsyncIterator[None]:
     async with AsyncExitStack() as stack:
         await stack.enter_async_context(retention_task(db_settings))
         application.state.reply_source = await start_reply_source(settings, voice, stack)
-        application.state.mcp_sources = await start_mcp_sources(settings, stack)
+        managed = await asyncio.to_thread(
+            load_managed, db_settings, load_servers(settings.mcp_servers_file)
+        )
+        application.state.mcp_managed = managed  # what runs now: the MCP page compares with it
+        application.state.mcp_sources = await start_mcp_sources(settings, stack, managed)
         await stack.enter_async_context(registry_sync_task(settings, db_settings, application))
         yield
 

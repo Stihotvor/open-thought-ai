@@ -1,6 +1,7 @@
 # MCP servers: n8n example
 
-Any MCP server connects to the hub in the same way: one entry in the servers file.
+There are two ways to add an MCP server: [on the web page](#add-a-server-on-the-web-page), or as one entry in the servers file.
+The web page is easier and covers remote servers. The servers file also covers `stdio` servers.
 This guide uses an n8n workflow as the worked example.
 
 The hub has no n8n logic. It speaks MCP over streamable HTTP (`"transport": "http"`) or SSE (`"transport": "sse"`).
@@ -78,6 +79,16 @@ With header auth, put the header name of n8n as the key in `headers`.
 Use bearer or header auth.
 Auth "none" is only for a loopback or isolated network. Never use auth "none" for tools with side effects.
 With auth "none", remove `headers` from the servers file and do not set `MCP_SECRET_N8N`.
+
+## Add a server on the web page
+Do step 1 of the setup steps first. The page needs the database and the admin login (see [web-ui.md](web-ui.md)).
+1. Set the secret in `.env`, for example `MCP_SECRET_N8N`. For a LAN host, also set `OTA_MCP_ALLOWED_HOSTS`. Then run `docker compose up --detach server`. The page never asks for a secret.
+2. Open MCP servers and add the server. In the headers field write `Authorization: MCP_SECRET_N8N`.
+3. Choose "Check tools". Read each description and input schema. Tick the tools to allow, then save. The page stores the pins for you.
+4. Run `docker compose restart server`. Changes apply only after a restart. The page shows "Restart needed" until then.
+
+A server of the servers file is read only on the page. When both have the same name, the servers file wins.
+A new URL removes the allowed tools, so check them again.
 
 ## Secrets
 - Keep `.env` out of git. The repository `.gitignore` already ignores it.

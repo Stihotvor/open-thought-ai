@@ -21,6 +21,10 @@ def _insert(app_instance: AppInstance, event: str) -> None:
     )
 
 
+def downgrade(app_instance: AppInstance) -> None:
+    migrate(app_instance.owner, downgrade=True, allow_downgrade=True, downgrade_target="0005")
+
+
 def test_new_events_accepted(app_instance: AppInstance) -> None:
     for event in NEW_EVENTS:
         _insert(app_instance, event)
@@ -113,9 +117,9 @@ def test_grants_survive_second_db_setup(app_instance: AppInstance) -> None:
 def test_downgrade_refuses_with_new_events(app_instance: AppInstance, admin_engine: Engine) -> None:
     _insert(app_instance, "admin_unlocked")
     with pytest.raises(DBAPIError, match="downgrade refused"):
-        migrate(app_instance.owner, downgrade=True, allow_downgrade=True)
+        downgrade(app_instance)
     owner_exec(app_instance, f"DELETE FROM {app_instance.schema}.admin_audit")
-    migrate(app_instance.owner, downgrade=True, allow_downgrade=True)
+    downgrade(app_instance)
     schema = quoted_schema_name(app_instance.owner.device_id).as_string().strip('"')
     with admin_engine.connect() as conn:
         cols = conn.execute(

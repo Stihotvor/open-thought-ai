@@ -74,7 +74,7 @@ def test_detail_keys_are_limited_and_values_typed() -> None:
     writer(conn).record("lockout", "::1", cast(Any, detail))
     sent = insert_params(conn)["detail"]
     assert "hunter2" not in sent and "flag" not in sent
-    assert set(DETAIL_KEYS) == {"reason", "locked_for", "keys", "tool_id"}
+    assert set(DETAIL_KEYS) == {"reason", "locked_for", "keys", "tool_id", "server", "tools"}
     assert '"locked_for": 60' in sent
 
 
@@ -131,6 +131,7 @@ def test_events_match_the_decision() -> None:
         "login_ok", "login_failed", "lockout", "logout",
         "reauth_ok", "reauth_failed", "csrf_rejected",
         "settings_changed", "token_regenerated", "tool_deleted", "admin_unlocked",
+        "mcp_server_added", "mcp_server_changed", "mcp_server_deleted", "mcp_tools_changed",
     }  # fmt: skip
 
 
